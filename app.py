@@ -1,4 +1,5 @@
 import math
+from urllib.parse import urlencode
 
 from flask import Flask, render_template, request, jsonify
 
@@ -7,9 +8,12 @@ from services.geocoding import search_cities
 from services.logging_service import get_logger, log_event
 from services.rate_limiter import rate_limit
 from services.uplift_engine import current_phase, generate_uplift_data
+from services.weather_service import FORECAST_QUERY, FORECAST_URL, POLLEN_QUERY, POLLEN_URL
 
 app = Flask(__name__)
 app.config['DEBUG'] = config.DEBUG
+# The forecast and pollen a browser sends along are about 35 KB.
+app.config['MAX_CONTENT_LENGTH'] = 100_000
 
 logger = get_logger()
 log_event('startup', f'debug={config.DEBUG}')
@@ -42,6 +46,9 @@ def index():
         default_lat=config.DEFAULT_LAT,
         default_lon=config.DEFAULT_LON,
         phase=current_phase(),
+        # The browser asks Open-Meteo itself; the place is added there.
+        forecast_url=f'{FORECAST_URL}?{urlencode(FORECAST_QUERY)}',
+        pollen_url=f'{POLLEN_URL}?{urlencode(POLLEN_QUERY)}',
     )
 
 
@@ -55,7 +62,7 @@ def search_city():
         return jsonify([])
 
 
-@app.route('/api/uplift')
+@app.route('/api/uplift', methods=['GET', 'POST'])
 @rate_limit(config.RATE_LIMIT_UPLIFT)
 def api_uplift():
     lat = _coordinate('lat', config.DEFAULT_LAT, 90)
@@ -67,7 +74,11 @@ def api_uplift():
         # 0 is today's message; the "another" button counts up from there.
         variant = max(0, min(999, request.args.get('v', 0, type=int)))
 
-        data = generate_uplift_data(lat, lon, lang=lang, variant=variant)
+        # A POST carries the forecast and pollen the browser fetched itself.
+        sent = request.get_json(silent=True)
+        sent = sent if isinstance(sent, dict) else {}
+        data = generate_uplift_data(lat, lon, lang=lang, variant=variant,
+                                    forecast=sent.get('forecast'), pollen=sent.get('pollen'))
         return jsonify({"success": True, **data})
     except Exception as e:
         log_event('error', f'uplift:{str(e)[:50]}')

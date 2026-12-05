@@ -52,6 +52,7 @@ def stub_upstream():
     from services import geocoding, weather_service
 
     weather_service._cache.clear()
+    weather_service._pollen_cache.clear()
     geocoding._cache.clear()
 
     with patch.object(weather_service, 'request_json', return_value=_weather_payload()), \

@@ -77,6 +77,18 @@ def test_uplift_returns_text_and_well_formed_facts(client):
     assert isinstance(facts['gains'], bool)
 
 
+def test_uplift_takes_the_forecast_the_browser_sends(client):
+    from tests.conftest import _weather_payload
+    sent = _weather_payload()
+    sent['daily']['temperature_2m_max'] = [21] * 7
+
+    data = client.post('/api/uplift', json={'forecast': sent, 'pollen': None}).get_json()
+    assert data['success']
+    assert data['facts']['temp_max'] == '21°C'
+    for body in (None, {'forecast': None, 'pollen': None}, [1], 'x'):      # browser fetch failed, or junk
+        assert client.post('/api/uplift', json=body).get_json()['success']
+
+
 @pytest.mark.parametrize('lang', ['en', 'de', 'xyz'])
 def test_uplift_handles_every_language(client, lang):
     """Unknown languages fall back rather than failing."""

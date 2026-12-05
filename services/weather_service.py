@@ -10,6 +10,7 @@ apart from the first sunny day in a week, and a mild one from the warmest
 in a month.
 """
 
+import math
 from datetime import datetime
 
 from config import TIMEZONE, config, today
@@ -39,59 +40,83 @@ def _sun(sunshine_sec, daylight_sec):
     return sunshine_sec / 3600, sunshine_sec / daylight_sec >= SUNNY_SHARE
 
 
-def fetch_daily_weather(lat, lon, days=7):
-    """The coming week day by day, the past month, and what stands out."""
+FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+FORECAST_DAYS = 7
+
+# Everything asked for but the place. The browser asks with the same query.
+FORECAST_QUERY = {
+    "daily": "weathercode,temperature_2m_max,temperature_2m_min,sunshine_duration,"
+             "daylight_duration,precipitation_sum,snowfall_sum,uv_index_max",
+    "hourly": "cloud_cover_low,cloud_cover_mid,cloud_cover_high",
+    "timezone": TIMEZONE,
+    "past_days": PAST_DAYS,
+    "forecast_days": FORECAST_DAYS,
+}
+
+
+def fetch_daily_weather(lat, lon, sent=None):
+    """
+    The coming week day by day, the past month, and what stands out.
+
+    `sent` is the forecast as the visitor's browser got it. Open-Meteo limits
+    calls per IP, and the server shares its IP with every other free account
+    on its host, so the browser asks first. The server only asks itself when
+    nothing usable came along. What a browser sends is not cached, so one
+    visitor cannot change the weather for the others.
+    """
     cache_key = f"weather_{lat:.2f}_{lon:.2f}_{today()}"
     cached = _cache.get(cache_key)
     if cached:
         return cached
 
-    data = request_json("https://api.open-meteo.com/v1/forecast", {
-        "latitude": lat,
-        "longitude": lon,
-        "daily": ["weathercode", "temperature_2m_max", "temperature_2m_min",
-                  "sunshine_duration", "daylight_duration", "precipitation_sum",
-                  "snowfall_sum", "uv_index_max"],
-        "hourly": ["cloud_cover_low", "cloud_cover_mid", "cloud_cover_high"],
-        "timezone": TIMEZONE,
-        "past_days": PAST_DAYS,
-        "forecast_days": days,
-    })
-    if not data:
-        return {}
+    result = _read(sent) if sent else {}
+    if result:
+        return result
 
-    try:
-        rows = _rows(data.get("daily", {}))
-    except (TypeError, ValueError):
-        return {}   # malformed response: no weather rather than a crash
-
-    # The series runs [past ... today ... forecast]; find today by its date.
-    stamp = today().isoformat()
-    idx = next((i for i, r in enumerate(rows) if r["date"] == stamp), None)
-    if idx is None:
-        return {}
-
-    forecast, history = rows[idx:idx + days], rows[:idx]
-    forecast[0]["low_cloud_lid"] = _low_cloud_lid(data.get("hourly", {}), stamp)
-
-    result = {
-        "forecast": forecast,
-        "today": forecast[0],
-        "elevation": data.get("elevation"),
-        "analysis": _analyze_forecast(forecast, history),
-    }
-    _cache.set(cache_key, result)
+    result = _read(request_json(FORECAST_URL, {"latitude": lat, "longitude": lon,
+                                               **FORECAST_QUERY}))
+    if result:
+        _cache.set(cache_key, result)
     return result
+
+
+def _read(data):
+    """The forecast response read into days; {} if it holds nothing usable."""
+    try:
+        rows = _rows(data["daily"])
+        # The series runs [past ... today ... forecast]; find today by its date.
+        stamp = today().isoformat()
+        idx = next((i for i, r in enumerate(rows) if r["date"] == stamp), None)
+        if idx is None:
+            return {}
+
+        forecast, history = rows[idx:idx + FORECAST_DAYS], rows[:idx]
+        forecast[0]["low_cloud_lid"] = _low_cloud_lid(data.get("hourly") or {}, stamp)
+        return {
+            "forecast": forecast,
+            "today": forecast[0],
+            "elevation": _number(data.get("elevation")),
+            "analysis": _analyze_forecast(forecast, history),
+        }
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        return {}   # malformed: no weather rather than a crash
+
+
+def _number(value):
+    """A finite number, or None for anything else."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool)             and math.isfinite(value):
+        return value
+    return None
 
 
 def _rows(daily):
     """One dict per day, with sunshine read into hours and a sunny flag."""
     def column(name, i):
         values = daily.get(name) or []
-        return values[i] if i < len(values) else None
+        return _number(values[i]) if i < len(values) else None
 
     rows = []
-    for i, stamp in enumerate(daily.get("time", [])):
+    for i, stamp in enumerate(daily["time"]):
         sun_hours, is_sunny = _sun(column("sunshine_duration", i),
                                    column("daylight_duration", i))
         rows.append({
@@ -236,26 +261,44 @@ _pollen_cache = TTLCache(config.CACHE_TTL_WEATHER)
 POLLEN_TYPES = ("alder", "birch", "grass")
 
 
-def fetch_pollen(lat, lon):
-    """Today's peak pollen count per type, in grains per m³. Empty if unknown."""
+POLLEN_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+POLLEN_QUERY = {
+    "hourly": ",".join(f"{kind}_pollen" for kind in POLLEN_TYPES),
+    "timezone": TIMEZONE,
+    "forecast_days": 1,
+}
+
+
+def fetch_pollen(lat, lon, sent=None):
+    """
+    Today's peak pollen count per type, in grains per m³. Empty if unknown.
+
+    `sent` is what the browser got, as with the forecast, and likewise not cached.
+    """
     cache_key = f"pollen_{lat:.2f}_{lon:.2f}_{today()}"
     cached = _pollen_cache.get(cache_key)
     if cached is not None:
         return cached
 
-    data = request_json("https://air-quality-api.open-meteo.com/v1/air-quality", {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": [f"{kind}_pollen" for kind in POLLEN_TYPES],
-        "timezone": TIMEZONE,
-        "forecast_days": 1,
-    })
-    hourly = (data or {}).get("hourly", {})
-    result = {}
-    for kind in POLLEN_TYPES:
-        values = [v for v in hourly.get(f"{kind}_pollen") or [] if v is not None]
-        if values:
-            result[kind] = max(values)
+    result = _read_pollen(sent) if sent else {}
+    if result:
+        return result
 
+    result = _read_pollen(request_json(POLLEN_URL, {"latitude": lat, "longitude": lon,
+                                                    **POLLEN_QUERY}))
     _pollen_cache.set(cache_key, result)
     return result
+
+
+def _read_pollen(data):
+    """The peak per type from the air-quality response; {} if it holds none."""
+    try:
+        hourly = (data or {}).get("hourly") or {}
+        result = {}
+        for kind in POLLEN_TYPES:
+            values = [v for v in map(_number, hourly.get(f"{kind}_pollen") or []) if v is not None]
+            if values:
+                result[kind] = max(values)
+        return result
+    except (AttributeError, TypeError):
+        return {}
