@@ -994,8 +994,8 @@ def _format_facts(ctx):
     }
 
 
-def generate_uplift_data(lat, lon, lang="en", variant=0):
-    """Today's message and figures for one place."""
+def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=None):
+    """Today's message and figures for one place; `forecast` and `pollen` as the browser got them."""
     if lang not in ("en", "de"):
         lang = "en"
 
@@ -1004,15 +1004,15 @@ def generate_uplift_data(lat, lon, lang="en", variant=0):
     picker = Picker(f"{lat:.2f}:{lon:.2f}", today, variant)
     solar = get_daylight_delta(lat, lon, today)
     evening = bool(solar) and now >= solar["dusk"]
-    weather = fetch_daily_weather(lat, lon, days=7) or {}
+    weather = fetch_daily_weather(lat, lon, sent=forecast) or {}
 
     # Only asked for on the rare days pollen may be mentioned at all.
-    pollen = {}
+    pollen_counts = {}
     if today.month in POLLEN_BY_MONTH and picker.every(POLLEN_EVERY_DAYS, "pollen"):
-        pollen = fetch_pollen(lat, lon)
+        pollen_counts = fetch_pollen(lat, lon, sent=pollen)
 
     ctx = _build_context(solar, weather, today, lang, customs=_in_customs_area(lat, lon),
-                         pollen=pollen, evening=evening)
+                         pollen=pollen_counts, evening=evening)
     lead, companion = _compose(ctx, picker)
     return {
         "text": f"{lead} {companion}",

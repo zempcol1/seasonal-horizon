@@ -95,6 +95,53 @@ class TestWeatherService:
 
         assert mock_req.call_count == 1
 
+    def test_forecast_from_the_browser_spares_the_server_call(self):
+        from tests.conftest import _weather_payload
+        from services import weather_service
+
+        with patch.object(weather_service, 'request_json') as mock_req:
+            result = weather_service.fetch_daily_weather(47.37, 8.54, sent=_weather_payload())
+            weather_service.fetch_daily_weather(47.37, 8.54, sent=_weather_payload())
+
+        assert result["today"]["temp_max"] == 8
+        assert mock_req.call_count == 0
+        assert not weather_service._cache._entries      # one browser's data is not shared
+
+    @pytest.mark.parametrize("sent", [
+        [1, 2], {"daily": "x"}, {"daily": {"time": [5]}}, {"daily": {"time": ["not a date"]}},
+        {"daily": {"time": ["2026-01-01"]}},                        # not today
+    ])
+    def test_unusable_forecast_from_the_browser_falls_back(self, sent):
+        from services import weather_service
+        result = weather_service.fetch_daily_weather(47.37, 8.54, sent=sent)
+        assert result["today"]["temp_max"] == 8     # the server's own, from the stub
+
+    def test_only_numbers_are_read_from_a_sent_forecast(self):
+        from tests.conftest import _weather_payload
+        from services import weather_service
+        sent = _weather_payload()
+        sent["elevation"] = "high"
+        sent["daily"]["temperature_2m_max"][0] = "warm"
+        sent["daily"]["sunshine_duration"][0] = float("inf")
+        result = weather_service.fetch_daily_weather(47.37, 8.54, sent=sent)
+        assert result["elevation"] is None
+        assert result["today"]["temp_max"] is None
+        assert result["today"]["sun_hours"] is None
+
+    def test_pollen_from_the_browser_is_read_as_numbers(self):
+        from services import weather_service
+        sent = {"hourly": {"alder_pollen": [None, 12, 80.5, "lots"], "birch_pollen": "x"}}
+        with patch.object(weather_service, 'request_json') as mock_req:
+            assert weather_service.fetch_pollen(47.37, 8.54, sent=sent) == {"alder": 80.5}
+        assert mock_req.call_count == 0
+
+    @pytest.mark.parametrize("sent", [None, [1], {"hourly": [1]}, {"hourly": {"alder_pollen": ["x"]}}])
+    def test_unusable_pollen_from_the_browser_falls_back(self, sent):
+        from services import weather_service
+        with patch.object(weather_service, 'request_json',
+                          return_value={"hourly": {"grass_pollen": [3, 9]}}):
+            assert weather_service.fetch_pollen(47.37, 8.54, sent=sent) == {"grass": 9}
+
     def test_sunshine_not_the_code_makes_a_sunny_day(self):
         """An "overcast" code with nine hours of sun is a sunny day."""
         from services.weather_service import _sun

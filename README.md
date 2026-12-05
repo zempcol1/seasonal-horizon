@@ -25,6 +25,7 @@ Texts live in `services/uplift_content.py`, the rules that choose them in `servi
 
 ## Changelog
 
+- **v0.6.8** - The browser fetches forecast and pollen itself; the server's shared IP kept hitting Open-Meteo's limit
 - **v0.6.7** - All texts reviewed, German smoothed out, about 65 new lines; a slowly drifting glow in the background
 - **v0.6.6** - In the returning light the message takes one more sign of the light along
 - **v0.6.5** - The days after the solstice get their own news; fonts served locally; a service outage no longer slows every visit

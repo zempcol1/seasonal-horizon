@@ -84,6 +84,7 @@ const state = {
 
 let dataController = null;
 let fetchedAt = 0;
+let upstream = null;     // forecast and pollen as Open-Meteo gave them
 let searchController = null;
 let searchTimer = null;
 let searchRequestId = 0;
@@ -158,9 +159,16 @@ async function fetchData({ gentle = false } = {}) {
     $('another-btn').disabled = true;
 
     try {
+        // "Another thought" is the same place and day, so the forecast stays.
+        if (!gentle || !upstream) upstream = await fetchUpstream(dataController.signal);
         const res = await fetch(
             `/api/uplift?lat=${state.lat}&lon=${state.lon}&lang=${state.lang}&v=${state.variant}`,
-            { signal: dataController.signal }
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(upstream),
+                signal: dataController.signal
+            }
         );
 
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -183,6 +191,29 @@ async function fetchData({ gentle = false } = {}) {
     message.classList.remove('fading');
     $('loader').classList.add('hidden');
     $('content').classList.remove('hidden');
+}
+
+// Open-Meteo limits calls per IP, and the server shares its IP with many
+// others, so the browser asks itself. Pollen comes along every time: the
+// server only needs it on a few days, which the browser cannot know.
+async function fetchUpstream(signal) {
+    const place = `&latitude=${state.lat}&longitude=${state.lon}`;
+    const [forecast, pollen] = await Promise.all([
+        fetchJson(defaults.forecastUrl + place, signal),
+        fetchJson(defaults.pollenUrl + place, signal)
+    ]);
+    return { forecast, pollen };
+}
+
+// Null if it fails; the server then asks on its own.
+async function fetchJson(url, signal) {
+    try {
+        const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+        return res.ok ? await res.json() : null;
+    } catch (e) {
+        if (e.name === 'AbortError') throw e;
+        return null;
+    }
 }
 
 function showMessage(lead, companion) {
