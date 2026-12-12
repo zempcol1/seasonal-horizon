@@ -2,6 +2,8 @@
 
 A small web app that finds what is good about the season you are in. Its heart is the stretch from the winter solstice to spring: when the cold, grey and dark start to weigh, it collects the evidence that the sun is still there and the light is coming back.
 
+<img src="docs/screenshot.png" width="320" alt="Seasonal Horizon on a December day in Zürich: the message of the day, a line from nature and the daylight curve">
+
 Tuned for Central and Western Europe (Switzerland, Germany, Austria, the Benelux, northern France and Italy).
 
 ## How it works
