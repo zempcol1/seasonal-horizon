@@ -233,7 +233,7 @@ function showFacts(facts, labels) {
     // so a narrow phone breaks the line at a dot and not inside "30 Min.".
     const whole = text => text.replace(/ /g, '\u00a0');
     const gain = facts.gain_min;
-    $('f-day').textContent = [`${facts.sunrise}–${facts.sunset}`, whole(facts.day_length)].join('\u00a0· ')
+    $('f-day').textContent = [`${facts.sunrise}\u00a0–\u00a0${facts.sunset}`, whole(facts.day_length)].join('\u00a0· ')
         + (gain ? '\u00a0· ' : '');
     $('f-gain').textContent = gain ? whole(labels.gain(gain)) : '';
     $('f-gain').title = gain ? labels.sinceYesterday : '';
