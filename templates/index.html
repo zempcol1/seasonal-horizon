@@ -12,7 +12,8 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/' ~ phase ~ '.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ url_for('static', filename='fonts/merriweather.woff2') }}" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {# The version in the link makes browsers fetch the new file after an update. #}
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=version) }}">
 </head>
 <body>
     <main class="container">
@@ -143,6 +144,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v=version) }}"></script>
 </body>
 </html>
