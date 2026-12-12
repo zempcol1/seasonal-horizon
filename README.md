@@ -7,6 +7,7 @@ Tuned for Central and Western Europe (Switzerland, Germany, Austria, the Benelux
 ## How it works
 
 - One short message a day: a true, good thing about today, plus a line from nature. The same all day for one place; "Another thought" asks for a different one. After dusk it looks ahead to tomorrow.
+- From two weeks before the solstice to the March equinox a small curve shows where today stands between the shortest day and spring.
 - Light is calculated (minutes gained, later sunsets, the sun higher at noon); weather comes from Open-Meteo's sunshine hours; nature lines follow month, region (lowland or alpine) and weather.
 - The year has five phases, each with its own tone and look: the darkening (November to the solstice), the returning light (solstice to the March equinox, the fullest one), spring, summer and autumn.
 - Nothing is stated that was not measured, and shrinking days are never the topic.
@@ -25,6 +26,7 @@ Texts live in `services/uplift_content.py`, the rules that choose them in `servi
 
 ## Changelog
 
+- **v0.7** - A calmer card: the message leads, and under it at most one picture of the day - in winter a curve of the day length from December to the spring equinox with today on it. Sunrise, sunset and the sun to look forward to take one quiet line each; warm paper, line icons
 - **v0.6.9** - About 60 new nature lines for December to March in the lowland, some for grey, wet and cold days; sunset and sunrise milestones only from two weeks ahead; browsers fetch new files after an update
 - **v0.6.8** - The browser fetches forecast and pollen itself; the server's shared IP kept hitting Open-Meteo's limit
 - **v0.6.7** - All texts reviewed, German smoothed out, about 65 new lines; a slowly drifting glow in the background

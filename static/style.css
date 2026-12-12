@@ -16,22 +16,21 @@
 
 /* ===== BASE ===== */
 :root {
-    --card: #ffffff;
+    /* Warm paper and warm greys: a card to sit by, not a weather widget. */
+    --card: #fbf7f0;
     --card-shadow: 0 20px 60px rgba(0,0,0,0.18);
-    --text: #2d3748;
-    --text-light: #5f6b7d;
-    --muted: #8a96a8;
-    --positive: #2f9e5f;
-    --negative: #e05252;
-    --border: #e2e8f0;
+    --text: #2f2b26;
+    --text-light: #5e584f;
+    --muted: #6b665e;
+    --positive: #1f7a47;
+    --border: #e6dfd2;
     --soft: #f7fafc;
 
     /* The season's sky - set per phase below; the returning light is the default. */
     --top: #22325a;
     --mid: #4f66a3;
     --bottom: #e7a27a;
-    --accent: #b85c32;
-    --icon: "🌅";
+    --accent: #a34f28;
 }
 
 /* One sky per phase of the year, set by the server on <html>. */
@@ -40,35 +39,30 @@ html[data-phase="darkening"] {
     --mid: #3b3561;
     --bottom: #7a5470;
     --accent: #6b5aa6;
-    --icon: "🕯️";
 }
 html[data-phase="returning_light"] {
     --top: #22325a;
     --mid: #4f66a3;
     --bottom: #e7a27a;
-    --accent: #b85c32;
-    --icon: "🌅";
+    --accent: #a34f28;
 }
 html[data-phase="spring"] {
     --top: #2f7d74;
     --mid: #69a96f;
     --bottom: #e4cf7a;
     --accent: #2f7d5c;
-    --icon: "🌱";
 }
 html[data-phase="summer"] {
     --top: #2a74b8;
     --mid: #5aa6dc;
     --bottom: #f2c25e;
     --accent: #2a74b8;
-    --icon: "☀️";
 }
 html[data-phase="autumn"] {
     --top: #5a2f22;
     --mid: #a4552a;
     --bottom: #dc9a44;
     --accent: #a4552a;
-    --icon: "🍂";
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -141,8 +135,15 @@ header {
     gap: 0.5rem;
 }
 
-.brand-icon { font-size: 1.5rem; }
-.brand-icon::before { content: var(--icon); }
+/* Line icons take the colour of the text around them. */
+.icon {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
 
 h1 {
     font-size: 1.4rem;
@@ -153,62 +154,75 @@ h1 {
 .icon-btn {
     background: rgba(255,255,255,0.2);
     border: none;
-    font-size: 1.2rem;
+    color: white;
     cursor: pointer;
-    padding: 0.5rem;
     border-radius: 50%;
-    transition: all 0.2s ease;
-    width: 40px;
-    height: 40px;
+    transition: background 0.2s ease;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
 }
 /* Only where there is a real hover - on a phone it would stick after the tap. */
 @media (hover: hover) {
-    .icon-btn:hover {
-        background: rgba(255,255,255,0.3);
-        transform: rotate(45deg);
-    }
+    .icon-btn:hover { background: rgba(255,255,255,0.3); }
 }
 
 /* ===== CARD ===== */
 .card {
     background: var(--card);
     border-radius: 20px;
-    padding: 2rem;
+    padding: 1.1rem 2rem 1.75rem;
     box-shadow: var(--card-shadow);
 }
 
 .card-meta {
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
-    align-items: baseline;
-    gap: 0.25rem 1rem;
-    margin-bottom: 1.5rem;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.4rem;
+}
+
+.place {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.5rem;
+    color: var(--accent);
 }
 
 .location-label {
     font-size: 0.75rem;
-    color: var(--accent);
     text-transform: uppercase;
     letter-spacing: 2px;
     font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-}
-
-.location-label::before {
-    content: '📍';
-    font-size: 0.9rem;
 }
 
 .date-label {
     font-size: 0.8rem;
     color: var(--muted);
 }
+
+/* "Another thought": an icon in the corner, large enough for a thumb. */
+.another-btn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-right: -0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    border-radius: 50%;
+    color: var(--text-light);
+    cursor: pointer;
+}
+
+.another-btn:hover { color: var(--accent); }
+.another-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* ===== LOADER ===== */
 .loader {
@@ -242,142 +256,116 @@ h1 {
 /* "Another thought": the old message fades while the new one loads. */
 .message.fading { opacity: 0.25; }
 
+/* The lead is what the card is for; everything else stays quieter. */
 .uplift-text {
     font-family: 'Merriweather', Georgia, serif;
-    font-size: 1.15rem;
-    line-height: 1.75;
+    font-size: 1.2rem;
+    line-height: 1.62;
     color: var(--text);
     font-weight: 300;
+    text-wrap: pretty;
 }
 
-/* The companion line: nature, or a nudge into the sun - quieter than the lead. */
+/* Small capitals over a figure or a line. */
+.label {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+/* The companion line: nature, or a nudge into the sun. */
 .companion {
-    margin-top: 1rem;
-    padding-left: 0.9rem;
-    border-left: 2px solid var(--accent);
-    font-size: 0.95rem;
-    line-height: 1.65;
+    margin-top: 1.1rem;
+    font-size: 0.92rem;
+    line-height: 1.55;
     color: var(--text-light);
+    text-wrap: pretty;
 }
 
-.another-btn {
-    display: block;
-    margin: 0.75rem 0 1.25rem auto;
-    background: none;
-    border: none;
-    color: var(--text-light);
-    font-size: 0.85rem;
-    cursor: pointer;
-    padding: 0.25rem 0;
+.companion-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.3rem;
+    color: var(--accent);
 }
-
-.another-btn:hover { color: var(--accent); }
-.another-btn:disabled { opacity: 0.5; cursor: default; }
 
 /* ===== FACTS ===== */
-.facts-section {
+/* Under the message: at most one picture of the day, then two quiet lines. */
+.facts {
+    margin-top: 1.25rem;
     border-top: 1px solid var(--border);
-    padding: 1rem 0;
-}
-
-.facts-section:last-child {
-    padding-bottom: 0;
-}
-
-.facts-row {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    padding-top: 1rem;
+    display: flex;
+    flex-direction: column;
     gap: 0.75rem;
 }
 
-.fact {
-    text-align: center;
+/* The winter's light curve: where today stands between the turn and spring. */
+.curve-head {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 0.4rem;
 }
 
-.fact .label {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    font-size: 0.65rem;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-    color: var(--muted);
+.curve-note {
+    font-size: 0.82rem;
     font-weight: 500;
-    line-height: 1.3;
+    color: var(--accent);
+    text-align: right;
 }
 
-.fact .label .icon {
-    font-size: 1rem;
-    margin-bottom: 0.15rem;
+#curve-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
 }
 
-.fact .label .text {
-    white-space: nowrap;
+/* Lines keep their weight however wide the card is. */
+#curve-svg * { vector-effect: non-scaling-stroke; }
+.curve-ahead, .curve-past { fill: none; stroke-linecap: round; }
+.curve-ahead { stroke: #b3a995; stroke-width: 2; }
+.curve-past { stroke: var(--accent); stroke-width: 2.6; }
+.curve-area { fill: var(--accent); opacity: 0.14; }
+.curve-turn { fill: var(--card); stroke: #9c9383; stroke-width: 1.4; }
+.curve-today { fill: var(--accent); stroke: var(--card); stroke-width: 2.5; }
+
+/* The months where they begin; the line ends in spring. */
+.curve-axis {
+    position: relative;
+    height: 1.1rem;
+    margin-top: 0.15rem;
+    font-size: 0.7rem;
+    color: var(--muted);
 }
 
-/* The gains row - text labels only. */
-.delta-fact .label .text {
-    font-size: 0.6rem;
-}
+.curve-axis span { position: absolute; top: 0; }
 
-.fact .val {
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: var(--text);
-}
-
-.delta-fact .val {
-    font-weight: 700;
-    font-size: 0.95rem;
-}
-
-.positive { color: var(--positive) !important; }
-.negative { color: var(--negative) !important; }
-
-/* ===== WEATHER ===== */
-.weather-section {
-    padding: 0.75rem 0;
-}
-
-.weather-display {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 1.5rem;
-}
-
-.weather-main {
+/* The two lines under it share one size and one left edge. Only weight and
+   colour set the sun apart: 500 is the strongest weight in the card's text. */
+.fact-line {
     display: flex;
     align-items: center;
     gap: 0.5rem;
+    font-size: 0.82rem;
+    line-height: 1.4;
+    color: var(--muted);
 }
 
-.weather-display .weather-icon {
-    font-size: 1.75rem;
-}
-
-.weather-display .weather-desc {
-    font-size: 0.95rem;
-    color: var(--text-light);
+/* Sun today, or the next sunny day. Without either the line is not there. */
+.sun-line {
     font-weight: 500;
-}
-
-.weather-temp-box {
-    display: flex;
-    align-items: center;
-    padding-left: 1.5rem;
-    border-left: 1px solid var(--border);
-}
-
-.weather-display .weather-temp {
-    font-size: 1.25rem;
-    font-weight: 700;
     color: var(--text);
 }
+
+.sun-line .icon { color: var(--accent); }
+
+.positive { color: var(--positive); font-weight: 500; }
 
 /* ===== FOOTER ===== */
 .footer {
@@ -557,19 +545,7 @@ h1 {
 
 /* ===== RESPONSIVE ===== */
 @media (max-width: 400px) {
-    .card { padding: 1.5rem; }
-
-    .facts-row {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    .facts-row .fact:nth-child(3) {
-        grid-column: span 2;
-    }
-
-    .uplift-text {
-        font-size: 1.05rem;
-    }
+    .card { padding: 0.9rem 1.5rem 1.5rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

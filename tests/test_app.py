@@ -67,14 +67,12 @@ def test_uplift_returns_text_and_well_formed_facts(client):
     assert not re.search(r'\{\w+\}', data['text']), "raw placeholder leaked"
 
     facts = data['facts']
-    assert re.fullmatch(r'\d+h \d+m', facts['day_length'])
+    assert re.fullmatch(r'\d+ h \d+ min', facts['day_length'])
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunrise'])
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunset'])
-    for key in ('delta_yesterday', 'delta_week', 'delta_solstice'):
-        assert facts[key][0] in '+-', f"{key} should carry a sign"
-    assert facts['sky'] in ('sunny', 'mixed', 'grey', 'rain', 'snow', 'fog')
-    assert isinstance(facts['sun_hours'], int)
-    assert isinstance(facts['gains'], bool)
+    assert facts['gain_min'] is None or facts['gain_min'] >= 1
+    assert facts['sun']['in_days'] in (0, 1) and isinstance(facts['sun']['hours'], int)
+    assert facts['curve'] is None or len(facts['curve']['points']) > 30
 
 
 def test_uplift_takes_the_forecast_the_browser_sends(client):
@@ -84,7 +82,7 @@ def test_uplift_takes_the_forecast_the_browser_sends(client):
 
     data = client.post('/api/uplift', json={'forecast': sent, 'pollen': None}).get_json()
     assert data['success']
-    assert data['facts']['temp_max'] == '21°C'
+    assert data['facts']['sun']['temp_max'] == '21°C'
     for body in (None, {'forecast': None, 'pollen': None}, [1], 'x'):      # browser fetch failed, or junk
         assert client.post('/api/uplift', json=body).get_json()['success']
 
