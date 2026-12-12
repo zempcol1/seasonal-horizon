@@ -563,7 +563,7 @@ class TestUpliftEngine:
             for elevation, weather in ((420, weathers[offset % 3]), (1500, weathers[(offset + 1) % 3])):
                 for lang in ("en", "de"):
                     ctx = _ctx(day, solar, today=weather, elevation=elevation, lang=lang, customs=True)
-                    text = " ".join(_compose(ctx, Picker("47.37:8.54", day)))
+                    text = " ".join(_compose(ctx, Picker("47.37:8.54", day))[:2])
                     assert text and "None" not in text, (day, lang)
                     assert not re.search(r"\{\w+\}", text), (day, lang, text)
 
@@ -653,6 +653,38 @@ class TestNeverClaimsUnbackedFacts:
         assert _format_facts(_ctx(today=some, analysis=ahead))["sun"] == tuesday
         assert _format_facts(_ctx())["sun"] is None                 # no forecast at all
 
+    def test_sun_in_the_message_is_not_repeated_under_it(self):
+        """A lead that gives the sun hours makes the sun line a repeat."""
+        from services.uplift_engine import Picker, _compose, generate_uplift_data
+
+        sunny = {"is_sunny": True, "sun_hours": 6, "temp_max": 4}
+        ctx = _ctx(today=sunny)
+        assert {_compose(ctx, Picker("x", JANUARY, v))[2] for v in range(12)} == {True, False}
+
+        for told in (True, False):
+            with patch('services.uplift_engine.fetch_daily_weather',
+                       return_value={"today": sunny, "forecast": [], "analysis": {}}), \
+                 patch('services.uplift_engine._compose', return_value=("Lead.", "Companion.", told)):
+                facts = generate_uplift_data(47.37, 8.54)["facts"]
+            assert (facts["sun"] is None) is told
+
+    def test_grey_winter_days_can_bring_the_light_outside(self):
+        """By day only, and only in the cold months."""
+        from services import uplift_content as content
+        from services.uplift_engine import Picker, _build_context, _companion, _season
+
+        grey = {"today": {"is_sunny": False, "sun_hours": 0.2, "temp_max": 5}, "forecast": [], "analysis": {}}
+
+        def lines(day, evening=False, weather=grey):
+            ctx = _build_context(SOLAR, weather, day, "en", evening=evening)
+            return {_companion(ctx, _season(ctx), Picker("x", day + timedelta(days=d))) for d in range(40)}
+
+        light = set(content.GREY_LIGHT["en"])
+        assert light <= lines(JANUARY)
+        assert not light & lines(JANUARY, evening=True)
+        assert not light & lines(date(2026, 6, 10))
+        assert not light & lines(JANUARY, weather={"today": {"is_sunny": True, "sun_hours": 6}})
+
     @pytest.mark.parametrize('day,gain', [
         (date(2026, 1, 20), 2), (date(2026, 10, 5), None), (date(2026, 5, 1), None),
         # Just after the solstice the day gains seconds, not minutes.
@@ -696,7 +728,7 @@ class TestNeverClaimsUnbackedFacts:
         also = _also(ctx, _select(ctx, picker).key, picker)
         assert bool(also) is shown
         if also:
-            assert "{" not in also and also.endswith(".")
+            assert "{" not in also[1] and also[1].endswith(".")
 
         data = {}
         from services.uplift_engine import SIGNALS

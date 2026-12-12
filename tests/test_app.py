@@ -1,6 +1,7 @@
 """Endpoint tests. Upstream APIs are stubbed in conftest."""
 
 import re
+from unittest.mock import patch
 
 import pytest
 
@@ -21,7 +22,11 @@ def test_homepage_renders(client):
 
 @pytest.mark.parametrize('phase', ['darkening', 'returning_light', 'spring', 'summer', 'autumn'])
 def test_every_phase_has_an_icon(client, phase):
+    """One for the home screen, and a drawn one beside the title."""
     assert client.get(f'/static/icons/{phase}.png').status_code == 200
+    with patch('app.current_phase', return_value=phase):
+        page = client.get('/')
+    assert page.status_code == 200 and f'data-phase="{phase}"'.encode() in page.data
 
 
 def test_health(client):

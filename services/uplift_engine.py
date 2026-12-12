@@ -896,6 +896,10 @@ def _companion(ctx, lead, picker):
     holds = {"any"} | _conditions(ctx.outlook)
     pool = [line for tag, lines in month.items() if tag in holds
             for line in _localized(lines, ctx.lang)]
+    # A grey winter day gets its own invitation now and then: it is still far
+    # brighter outside than in. By day only - at night that is not true.
+    if ctx.is_cold and "grey" in holds and not ctx.evening:
+        pool += _localized(content.GREY_LIGHT, ctx.lang)
     return picker.pick(pool, f"nature.{ctx.region}.{ctx.today.month}")
 
 
@@ -912,15 +916,24 @@ def _also(ctx, lead_key, picker):
     if not found:
         return None
     signal, templates = picker.rng(":also").choices(found, weights=[s.weight for s, _ in found])[0]
-    return picker.pick(templates, f"also.{signal.key}").format(**signal.data)
+    return signal, picker.pick(templates, f"also.{signal.key}").format(**signal.data)
 
 
 def _compose(ctx, picker):
-    """The lead and its companion line, kept apart so the page can set them apart."""
+    """
+    The lead and its companion line, kept apart so the page can set them
+    apart - and whether the lead already tells of the sun, so the line under
+    the message does not say it a second time.
+    """
     lead = _select(ctx, picker)
-    text = _lead(ctx, lead, picker) or _lead(ctx, _season(ctx), picker)
+    text = _lead(ctx, lead, picker)
+    told = [lead] if text else []
+    text = text or _lead(ctx, _season(ctx), picker)
     also = _also(ctx, lead.key, picker)
-    return (f"{text} {also}" if also else text), _companion(ctx, lead, picker)
+    if also:
+        told.append(also[0])
+        text = f"{text} {also[1]}"
+    return text, _companion(ctx, lead, picker), any("sun_hours" in s.data for s in told)
 
 
 def current_phase():
@@ -1001,10 +1014,13 @@ def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=N
 
     ctx = _build_context(solar, weather, today, lang, customs=_in_customs_area(lat, lon),
                          pollen=pollen_counts, evening=evening)
-    lead, companion = _compose(ctx, picker)
+    lead, companion, sun_told = _compose(ctx, picker)
+    facts = {**_format_facts(ctx), "curve": _curve(lat, lon, ctx)}
+    if sun_told:
+        facts["sun"] = None
     return {
         "text": f"{lead} {companion}",
         "lead": lead,
         "companion": companion,
-        "facts": {**_format_facts(ctx), "curve": _curve(lat, lon, ctx)},
+        "facts": facts,
     }
