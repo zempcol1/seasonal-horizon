@@ -5,7 +5,7 @@ A message is a lead plus a companion line. The lead comes from SIGNALS (one
 pool per signal in uplift_engine, some with variants like "snow.alpine") or,
 when nothing stands out, from PHASES - after dusk in the cold phases from
 EVENINGS. The companion comes from NATURE or, on a sunny winter day,
-SUN_ENJOYMENT.
+SUN_ENJOYMENT; on a grey winter day the lines of GREY_LIGHT join NATURE.
 
 How these are written:
 
@@ -2095,6 +2095,25 @@ NATURE = {
             },
         },
     },
+}
+
+
+# For grey days in the cold months: it is still far brighter outside than in.
+# An overcast sky gives a few thousand lux at midday, a lit room a few
+# hundred - so "many times" holds; no figure is claimed.
+GREY_LIGHT = {
+    "en": [
+        "Even on a grey day it is many times brighter outside at midday than in any room.",
+        "A grey sky is one large, soft light: no shadows, no glare, and still far brighter than any lamp.",
+        "Indoors it seems bright enough because the eye adjusts. One step outside the door shows the difference.",
+        "Around midday the light is at its strongest, even when the sun stays out of sight.",
+    ],
+    "de": [
+        "Auch an einem grauen Tag ist es draussen am Mittag um ein Vielfaches heller als in jedem Zimmer.",
+        "Ein grauer Himmel ist ein einziges grosses, weiches Licht: keine Schatten, kein Blenden, und doch viel heller als jede Lampe.",
+        "Drinnen wirkt es hell genug, weil sich das Auge anpasst. Ein Schritt vor die Tür zeigt den Unterschied.",
+        "Über Mittag ist das Licht am stärksten, auch wenn die Sonne sich nicht zeigt.",
+    ],
 }
 
 
