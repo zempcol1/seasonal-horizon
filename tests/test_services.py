@@ -30,7 +30,9 @@ class TestSolarService:
         january = get_daylight_delta(47.37, 8.54, date(2026, 1, 10))
         october = get_daylight_delta(47.37, 8.54, date(2026, 10, 5))
         assert january["sunset_milestone"] == {"time": "17:00", "days": 4}
-        assert january["sunrise_milestone"]["time"] == "08:00"
+        assert january["sunrise_milestone"] is None     # 08:00 is over a fortnight off
+        later = get_daylight_delta(47.37, 8.54, date(2026, 1, 13))
+        assert later["sunrise_milestone"] == {"time": "08:00", "days": 13}
         for key in ("sunset_milestone", "sunrise_milestone", "hour_mark", "autumn_twin"):
             assert october[key] is None, key
 

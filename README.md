@@ -25,6 +25,7 @@ Texts live in `services/uplift_content.py`, the rules that choose them in `servi
 
 ## Changelog
 
+- **v0.6.9** - About 60 new nature lines for December to March in the lowland, some for grey, wet and cold days; sunset and sunrise milestones only from two weeks ahead; browsers fetch new files after an update
 - **v0.6.8** - The browser fetches forecast and pollen itself; the server's shared IP kept hitting Open-Meteo's limit
 - **v0.6.7** - All texts reviewed, German smoothed out, about 65 new lines; a slowly drifting glow in the background
 - **v0.6.6** - In the returning light the message takes one more sign of the light along

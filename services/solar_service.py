@@ -16,7 +16,7 @@ from config import TIMEZONE
 
 _TZ = ZoneInfo(TIMEZONE)
 
-MILESTONE_HORIZON_DAYS = 60  # near the solstice a half hour takes ~4 weeks
+MILESTONE_HORIZON_DAYS = 14  # further off it is too far away to look forward to
 HOUR_MARK_HORIZON_DAYS = 7
 MIRROR_SEARCH_DAYS = 120     # how far back into autumn to look for a twin day
 
