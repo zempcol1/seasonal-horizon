@@ -16,9 +16,11 @@ from config import TIMEZONE
 
 _TZ = ZoneInfo(TIMEZONE)
 
-MILESTONE_HORIZON_DAYS = 60  # near the solstice a half hour takes ~4 weeks
+MILESTONE_HORIZON_DAYS = 14  # further off it is too far away to look forward to
 HOUR_MARK_HORIZON_DAYS = 7
 MIRROR_SEARCH_DAYS = 120     # how far back into autumn to look for a twin day
+CURVE_LEAD_DAYS = 14         # the curve appears a fortnight before the solstice
+CURVE_STEP_DAYS = 3
 
 
 def _last_solstice(today):
@@ -137,6 +139,44 @@ def _earliest_sunset_gain(observer, today, today_sunset, solstice):
     earliest = min(_clock_seconds(_sun(observer, solstice - timedelta(days=back))[1])
                    for back in range(25))
     return _clock_seconds(today_sunset) - earliest
+
+
+def light_curve(lat, lon, today):
+    """
+    The day length from 1 December to the March equinox, ready to draw: the
+    flat bottom around the solstice, the climb after it, and today on it.
+
+    Points are [x, y] from 0 to 1 - x through the span, y from the shortest
+    day up to the equinox. None outside the span and before the last
+    fortnight ahead of the solstice, when the line would only show descent.
+    """
+    year = today.year if today.month == 12 else today.year - 1
+    start, turn, end = date(year, 12, 1), date(year, 12, 21), date(year + 1, 3, 20)
+    if not turn - timedelta(days=CURVE_LEAD_DAYS) <= today <= end:
+        return None
+
+    observer = Observer(lat, lon)
+    span = (end - start).days
+    try:
+        low, high = _day_length(observer, turn), _day_length(observer, end)
+
+        def point(day):
+            height = (_day_length(observer, day) - low) / (high - low)
+            return [round((day - start).days / span, 3), round(max(0, height), 3)]
+
+        days = [start + timedelta(days=n) for n in range(0, span, CURVE_STEP_DAYS)] + [end]
+        return {
+            "points": [point(day) for day in days],
+            "today": point(today),
+            "turn": point(turn),
+            # Where the months begin, for the labels under the line. March
+            # is left to the line's end, which is spring.
+            "months": [[point(day)[0], day.month] for day in (
+                start, date(year + 1, 1, 1), date(year + 1, 2, 1))],
+            "days_to_turn": (turn - today).days,
+        }
+    except (ValueError, ZeroDivisionError):
+        return None
 
 
 def get_daylight_delta(lat, lon, today):

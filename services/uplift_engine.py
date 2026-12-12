@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from config import now as local_now
-from services.solar_service import get_daylight_delta
+from services.solar_service import get_daylight_delta, light_curve
 from services.weather_service import (FOG_CODES, SNOW_CODES, fetch_daily_weather,
                                       fetch_pollen)
 from services import uplift_content as content
@@ -91,25 +91,12 @@ def format_duration(seconds):
     return f"{int(seconds // 3600)}h {int((seconds % 3600) // 60)}m"
 
 
-def format_span(minutes):
-    """Unsigned minutes as "1h 13m", or "22m" below the hour."""
-    hours, mins = abs(minutes) // 60, abs(minutes) % 60
-    return f"{hours}h {mins}m" if hours else f"{mins}m"
-
-
 def _span_text(minutes, lang):
     """Minutes for a sentence: "22 minutes", "1 h 13 min" / "22 Minuten", "1 Std. 13 Min."."""
     hours, mins = abs(minutes) // 60, abs(minutes) % 60
     if not hours:
         return f"{mins} {_noun(mins, 'minutes', lang)}"
     return f"{hours} Std. {mins} Min." if lang == "de" else f"{hours} h {mins} min"
-
-
-def format_signed_span(minutes):
-    """Signed minutes as "-1h 13m", or "+22 min" below the hour."""
-    if abs(minutes) < 60:
-        return f"{minutes:+d} min"
-    return f"{'+' if minutes >= 0 else '-'}{format_span(minutes)}"
 
 
 def _clock(moment):
@@ -658,7 +645,7 @@ def _mild_day(ctx):
 
 def _rainy_day(ctx):
     """A properly wet day in the dark weeks: a reason to stay in, and enjoy it."""
-    if ctx.phase != "darkening" or (ctx.weather.get("precip") or 0) < RAINY_DAY_MM             or _sky(ctx.weather) == "snow":
+    if ctx.phase != "darkening" or (ctx.weather.get("precip") or 0) < RAINY_DAY_MM             or ctx.weather.get("code") in SNOW_CODES or (ctx.weather.get("snow_cm") or 0) >= 1:
         return None
     return Signal("rainy_day", 50, {})
 
@@ -943,55 +930,56 @@ def current_phase():
 
 # ===== Facts =====
 
-def _sky(weather):
+def _sun_to_show(ctx):
     """
-    Today's sky in one word, read from the measured sun like the message is.
-    Codes only decide snow and fog; an "overcast" code with nine hours of
-    sun is a sunny day here too.
+    The weather line under the message: sun, or nothing. Today's sun (after
+    dusk tomorrow's) if there is some; otherwise the next sunny day in the
+    forecast. Rain and grey are not news here.
     """
-    if not weather:
-        return None
-    if weather.get("code") in SNOW_CODES or (weather.get("snow_cm") or 0) >= 1:
-        return "snow"
-    if weather.get("code") in FOG_CODES:
-        return "fog"
-    if weather.get("is_sunny"):
-        return "sunny"
-    if (weather.get("sun_hours") or 0) >= 1:
-        return "mixed"
-    return "rain" if (weather.get("precip") or 0) >= 1 else "grey"
+    outlook = ctx.outlook
+    offset = 1 if outlook is not ctx.weather else 0
+    hours, temp = outlook.get("sun_hours") or 0, outlook.get("temp_max")
+    ahead = ctx.analysis.get("next_sunny_in_days")
+
+    if outlook.get("is_sunny") or (hours >= 1 and ahead is None):
+        return {"in_days": offset, "hours": max(1, round(hours)),
+                "temp_max": f"{temp:.0f}°C" if temp is not None else None}
+    if ahead is not None and ahead > offset:
+        return {"in_days": ahead, "hours": max(1, round(ctx.analysis["next_sunny_hours"])),
+                "day": _weekday_name(ctx.analysis["next_sunny_weekday"], ctx.lang)}
+    return None
 
 
 def _format_facts(ctx):
     """
-    The numbers shown beside the text. Unmeasured values read "--".
+    The figures under the message. Unmeasured values read "--".
 
-    The changes against yesterday, last week and the solstice are only shown
-    while they are gains - in the returning light, once the day is longer
-    than a week ago (from about 25 December). The rest of the year they
-    would mostly count losses, which is not what this app is for.
+    The gain on yesterday is only given while the days are gaining - in the
+    returning light, once the day is longer than a week ago (from about
+    25 December). The rest of the year it would mostly count losses, which
+    is not what this app is for.
     """
     solar = ctx.solar
-    weather = ctx.outlook
-    temp = weather.get("temp_max")
-    sun_hours = weather.get("sun_hours")
-
-    def minutes(key):
-        return int(solar[key] / 60)     # towards zero: -5 seconds is not "-1 min"
-
+    gaining = ctx.phase == "returning_light" and solar.get("delta_weekly_sec", -1) >= 0
+    gain = int(solar.get("delta_daily_sec", 0) // 60)
     return {
         "sunrise": _clock(solar.get("sunrise")),
         "sunset": _clock(solar.get("sunset")),
-        "day_length": format_duration(solar["day_len_sec"]) if solar else "--",
-        "gains": ctx.phase == "returning_light" and solar.get("delta_weekly_sec", -1) >= 0,
-        "delta_yesterday": f"{minutes('delta_daily_sec'):+d} min" if solar else "--",
-        "delta_week": f"{minutes('delta_weekly_sec'):+d} min" if solar else "--",
-        "delta_solstice": format_signed_span(minutes("delta_solstice_sec")) if solar else "--",
-        "tomorrow": weather is not ctx.weather,     # the weather shown is tomorrow's
-        "sky": _sky(weather),
-        "sun_hours": round(sun_hours) if sun_hours is not None else None,
-        "temp_max": f"{temp:.0f}°C" if temp is not None else "--",
+        # In the words the lines beside it use: "8 h 30 min" / "8 Std. 30 Min."
+        "day_length": _span_text(int(solar["day_len_sec"] // 60), ctx.lang) if solar else "--",
+        "gain_min": gain if gaining and gain >= 1 else None,
+        "sun": _sun_to_show(ctx),
     }
+
+
+def _curve(lat, lon, ctx):
+    """The winter's light curve with what to say beside it; None when it is not shown."""
+    curve = light_curve(lat, lon, ctx.today) if ctx.solar else None
+    if not curve:
+        return None
+    gained = int(ctx.solar.get("delta_solstice_sec", 0) // 60)
+    after = curve["days_to_turn"] < 0
+    return {**curve, "gained": _span_text(gained, ctx.lang) if after and gained >= 1 else None}
 
 
 def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=None):
@@ -1018,5 +1006,5 @@ def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=N
         "text": f"{lead} {companion}",
         "lead": lead,
         "companion": companion,
-        "facts": _format_facts(ctx),
+        "facts": {**_format_facts(ctx), "curve": _curve(lat, lon, ctx)},
     }

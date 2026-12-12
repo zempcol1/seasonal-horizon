@@ -1,4 +1,10 @@
 <!DOCTYPE html>
+{# Line icons, drawn in the colour of the text around them. #}
+{% macro icon(shapes, size=18) -%}
+<svg class="icon" aria-hidden="true" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24">{{ shapes|safe }}</svg>
+{%- endmacro %}
+{% set rays = '<path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>' %}
+{% set horizon = '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 7v3M5.6 10.6l1.6 1.6M18.4 10.6l-1.6 1.6"/>' %}
 <html lang="en" data-phase="{{ phase }}">
 <head>
     <meta charset="UTF-8">
@@ -12,22 +18,31 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='icons/' ~ phase ~ '.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/inter.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="{{ url_for('static', filename='fonts/merriweather.woff2') }}" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    {# The version in the link makes browsers fetch the new file after an update. #}
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v=version) }}">
 </head>
 <body>
     <main class="container">
         <header>
             <div class="brand">
-                <span class="brand-icon" aria-hidden="true"></span>
+                {{ icon(horizon, 26) }}
                 <h1>Seasonal Horizon</h1>
             </div>
-            <button class="icon-btn" onclick="openSettings()" data-i18n-label="settings" aria-label="Settings">⚙️</button>
+            <button class="icon-btn" onclick="openSettings()" data-i18n-label="settings" aria-label="Settings">
+                {{ icon('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', 20) }}
+            </button>
         </header>
 
         <section class="card">
             <div class="card-meta">
-                <p id="location-label" class="location-label">{{ default_city }}</p>
-                <p id="date-label" class="date-label"></p>
+                <p class="place">
+                    {{ icon('<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>', 15) }}
+                    <span id="location-label" class="location-label">{{ default_city }}</span>
+                    <span id="date-label" class="date-label"></span>
+                </p>
+                <button id="another-btn" class="another-btn" onclick="anotherMessage()" data-i18n-label="another" aria-label="Another thought">
+                    {{ icon('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>') }}
+                </button>
             </div>
             <div id="loader" class="loader">
                 <div class="spinner"></div>
@@ -36,69 +51,33 @@
             <div id="content" class="content hidden">
                 <div id="message" class="message" aria-live="polite">
                     <p id="lead" class="uplift-text"></p>
-                    <p id="companion" class="companion"></p>
-                </div>
-                <button id="another-btn" class="another-btn" onclick="anotherMessage()">↻ <span data-i18n="another">Another thought</span></button>
-
-                <div class="facts-section">
-                    <div class="facts-row">
-                        <div class="fact">
-                            <span class="label">
-                                <span class="icon">🌅</span>
-                                <span class="text" data-i18n="sunrise">Sunrise</span>
-                            </span>
-                            <span id="f-sunrise" class="val">--</span>
-                        </div>
-                        <div class="fact">
-                            <span class="label">
-                                <span class="icon">🌇</span>
-                                <span class="text" data-i18n="sunset">Sunset</span>
-                            </span>
-                            <span id="f-sunset" class="val">--</span>
-                        </div>
-                        <div class="fact">
-                            <span class="label">
-                                <span class="icon">☀️</span>
-                                <span class="text" data-i18n="daylight">Daylight</span>
-                            </span>
-                            <span id="f-length" class="val">--</span>
-                        </div>
+                    <div id="companion-box" class="companion">
+                        <p class="label companion-label">
+                            {{ icon('<path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14M5 19c3-4 6-7 10-9"/>', 14) }}
+                            <span data-i18n="outside">Outside</span>
+                        </p>
+                        <p id="companion"></p>
                     </div>
                 </div>
 
-                <div id="gains-section" class="facts-section hidden">
-                    <div class="facts-row">
-                        <div class="fact delta-fact">
-                            <span class="label">
-                                <span class="text" data-i18n="sinceYesterday">Since yesterday</span>
-                            </span>
-                            <span id="f-delta-d" class="val">--</span>
+                <div class="facts">
+                    {# The winter's light curve - only shown from December to the March equinox. #}
+                    <div id="curve" class="curve hidden">
+                        <div class="curve-head">
+                            <span class="label" data-i18n="daylight">Daylight</span>
+                            <span id="curve-note" class="curve-note"></span>
                         </div>
-                        <div class="fact delta-fact">
-                            <span class="label">
-                                <span class="text" data-i18n="sinceLastWeek">Since last week</span>
-                            </span>
-                            <span id="f-delta-w" class="val">--</span>
-                        </div>
-                        <div class="fact delta-fact">
-                            <span class="label">
-                                <span class="text" data-i18n="sinceSolstice">Since solstice</span>
-                            </span>
-                            <span id="f-delta-s" class="val">--</span>
-                        </div>
+                        <svg id="curve-svg" role="img" viewBox="0 0 300 66"></svg>
+                        <div id="curve-axis" class="curve-axis" aria-hidden="true"></div>
                     </div>
-                </div>
-
-                <div class="facts-section weather-section">
-                    <div class="weather-display">
-                        <div class="weather-main">
-                            <span id="weather-icon" class="weather-icon"></span>
-                            <span id="f-weather" class="weather-desc">--</span>
-                        </div>
-                        <div class="weather-temp-box">
-                            <span id="f-temp" class="weather-temp">--</span>
-                        </div>
-                    </div>
+                    <p class="fact-line">
+                        {{ icon(horizon, 16) }}
+                        <span><span id="f-day">--</span><span id="f-gain" class="positive"></span></span>
+                    </p>
+                    <p id="sun-line" class="fact-line sun-line hidden">
+                        {{ icon('<circle cx="12" cy="12" r="4"/>' ~ rays, 16) }}
+                        <span id="f-sun"></span>
+                    </p>
                 </div>
             </div>
         </section>
@@ -143,6 +122,6 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v=version) }}"></script>
 </body>
 </html>

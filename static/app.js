@@ -2,12 +2,8 @@
 const i18n = {
     en: {
         locale: "en-GB",
-        sunrise: "Sunrise",
-        sunset: "Sunset",
         daylight: "Daylight",
-        sinceYesterday: "Since yesterday",
-        sinceLastWeek: "Since last week",
-        sinceSolstice: "Since solstice",
+        outside: "Outside",
         another: "Another thought",
         settings: "Settings",
         close: "Close",
@@ -27,18 +23,23 @@ const i18n = {
         noResults: "No cities found. Only places on Central European Time.",
         searchFailed: "Search failed. Try again.",
         connectionError: "Connection issue. Please refresh.",
-        sunHours: h => `${h} h of sun`,
-        tomorrow: "Tomorrow",
-        sky: { grey: "Cloudy", rain: "Rain", snow: "Snow", fog: "Fog" }
+        gain: minutes => `+${minutes} min`,
+        sinceYesterday: "since yesterday",
+        // The sun line: today, tomorrow, or the next sunny day by name.
+        sun: (inDays, hours, day) => inDays === 0 ? `About ${hours} h of sun today`
+            : inDays === 1 ? `About ${hours} h of sun tomorrow` : `Sun on ${day}, about ${hours} h`,
+        upTo: temp => `, up to ${temp}`,
+        // Beside the light curve.
+        turnIn: days => days === 0 ? "The turn is today" : days === 1 ? "The turn is tomorrow" : `The turn in ${days} days`,
+        gained: span => `+${span} since the turn`,
+        turned: "The turn is behind you",
+        spring: "Spring",
+        curveLabel: "Day length from December to the March equinox, with today marked"
     },
     de: {
         locale: "de-CH",
-        sunrise: "Aufgang",
-        sunset: "Untergang",
         daylight: "Tageslicht",
-        sinceYesterday: "Seit gestern",
-        sinceLastWeek: "Seit Vorwoche",
-        sinceSolstice: "Seit Sonnenwende",
+        outside: "Draussen",
         another: "Ein anderer Gedanke",
         settings: "Einstellungen",
         close: "Schliessen",
@@ -57,14 +58,18 @@ const i18n = {
         noResults: "Keine Orte gefunden. Nur Orte mit mitteleuropäischer Zeit.",
         searchFailed: "Suche fehlgeschlagen. Nochmal versuchen.",
         connectionError: "Verbindungsproblem. Bitte neu laden.",
-        sunHours: h => `${h} Std. Sonne`,
-        tomorrow: "Morgen",
-        sky: { grey: "Bewölkt", rain: "Regen", snow: "Schnee", fog: "Nebel" }
+        gain: minutes => `+${minutes} Min.`,
+        sinceYesterday: "seit gestern",
+        sun: (inDays, hours, day) => inDays === 0 ? `Heute etwa ${hours} Std. Sonne`
+            : inDays === 1 ? `Morgen etwa ${hours} Std. Sonne` : `Sonne am ${day}, etwa ${hours} Std.`,
+        upTo: temp => `, bis ${temp}`,
+        turnIn: days => days === 0 ? "Heute ist die Wende" : days === 1 ? "Wende morgen" : `Wende in ${days} Tagen`,
+        gained: span => `+${span} seit der Wende`,
+        turned: "Die Wende liegt hinter dir",
+        spring: "Frühling",
+        curveLabel: "Tageslänge von Dezember bis zur Tagundnachtgleiche im März, mit dem heutigen Tag"
     }
 };
-
-// The sky as the server reads it from the measured sun, not from weather codes.
-const SKY_ICONS = { sunny: '☀️', mixed: '⛅', grey: '☁️', rain: '🌧️', snow: '🌨️', fog: '🌫️' };
 
 // ===== STATE =====
 // Server-rendered defaults, so the client keeps no copy of its own.
@@ -121,7 +126,7 @@ function applyLabels() {
     });
 
     $('date-label').textContent = new Intl.DateTimeFormat(labels.locale,
-        { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+        { weekday: 'short', day: 'numeric', month: 'long' }).format(new Date());
     $('footer-text').textContent = labels.footer[phase] || labels.footer.returning_light;
     $('loader-text').textContent = labels.loading;
     $('city-input').placeholder = labels.searchCity;
@@ -219,39 +224,74 @@ async function fetchJson(url, signal) {
 function showMessage(lead, companion) {
     $('lead').textContent = lead;
     $('companion').textContent = companion;
-    $('companion').classList.toggle('hidden', !companion);
+    $('companion-box').classList.toggle('hidden', !companion);
 }
 
 function showFacts(facts, labels) {
-    $('f-sunrise').textContent = facts.sunrise;
-    $('f-sunset').textContent = facts.sunset;
-    $('f-length').textContent = facts.day_length;
+    // Sunrise to sunset and how long that is; the gain on yesterday joins
+    // only while the days are gaining. No-break spaces keep each part whole,
+    // so a narrow phone breaks the line at a dot and not inside "30 Min.".
+    const whole = text => text.replace(/ /g, '\u00a0');
+    const gain = facts.gain_min;
+    $('f-day').textContent = [`${facts.sunrise}–${facts.sunset}`, whole(facts.day_length)].join('\u00a0· ')
+        + (gain ? '\u00a0· ' : '');
+    $('f-gain').textContent = gain ? whole(labels.gain(gain)) : '';
+    $('f-gain').title = gain ? labels.sinceYesterday : '';
 
-    showDelta('f-delta-d', facts.delta_yesterday);
-    showDelta('f-delta-w', facts.delta_week);
-    showDelta('f-delta-s', facts.delta_solstice);
+    // Sun today, or the next sunny day; otherwise the line stays away.
+    const sun = facts.sun;
+    $('sun-line').classList.toggle('hidden', !sun);
+    if (sun) {
+        $('f-sun').textContent = labels.sun(sun.in_days, sun.hours, sun.day)
+            + (sun.temp_max ? labels.upTo(sun.temp_max) : '');
+    }
 
-    // Gains are only shown while they are gains - in the returning light.
-    $('gains-section').classList.toggle('hidden', !facts.gains);
+    showCurve(facts.curve, labels);
+}
 
-    const { sky, sun_hours: sun } = facts;
-    $('weather-icon').textContent = SKY_ICONS[sky] || '';
-    // After dusk the server sends tomorrow's weather; say so.
-    const weather = sun >= 1 ? labels.sunHours(sun) : (labels.sky[sky] || '--');
-    $('f-weather').textContent = facts.tomorrow ? `${labels.tomorrow}: ${weather}` : weather;
-    $('f-temp').textContent = facts.temp_max;
+// The winter's light curve. The server sends points from 0 to 1; x runs from
+// 1 December to the March equinox, y from the shortest day up to the equinox.
+function showCurve(curve, labels) {
+    $('curve').classList.toggle('hidden', !curve);
+    if (!curve) return;
+
+    const WIDTH = 300, BASE = 58, RISE = 50;
+    const px = x => (x * WIDTH).toFixed(1);
+    const py = y => (BASE - y * RISE).toFixed(1);
+    const line = points => 'M' + points.map(([x, y]) => `${px(x)} ${py(y)}`).join(' L');
+
+    const [todayX, todayY] = curve.today;
+    const past = curve.points.filter(([x]) => x < todayX).concat([curve.today]);
+    $('curve-svg').innerHTML =
+        `<path class="curve-area" d="${line(past)} L${px(todayX)} ${BASE + 4} L0 ${BASE + 4} Z"/>` +
+        `<path class="curve-ahead" d="${line(curve.points)}"/>` +
+        `<path class="curve-past" d="${line(past)}"/>` +
+        `<circle class="curve-turn" cx="${px(curve.turn[0])}" cy="${py(curve.turn[1])}" r="3"/>` +
+        `<circle class="curve-today" cx="${px(todayX)}" cy="${py(todayY)}" r="5.5"/>`;
+
+    // Under the line: the months where they begin, and spring where it ends.
+    const month = new Intl.DateTimeFormat(labels.locale, { month: 'short' });
+    const names = curve.months.map(([x, number]) => {
+        const name = document.createElement('span');
+        name.textContent = month.format(new Date(2001, number - 1, 1));
+        name.style.left = `${x * 100}%`;
+        return name;
+    });
+    const spring = document.createElement('span');
+    spring.textContent = labels.spring;
+    spring.style.right = '0';
+    $('curve-axis').replaceChildren(...names, spring);
+
+    const toTurn = curve.days_to_turn;
+    const note = toTurn >= 0 ? labels.turnIn(toTurn) : curve.gained ? labels.gained(curve.gained) : labels.turned;
+    $('curve-note').textContent = note;
+    $('curve-note').classList.toggle('positive', toTurn < 0 && !!curve.gained);
+    $('curve-svg').setAttribute('aria-label', `${labels.curveLabel}. ${note}`);
 }
 
 function anotherMessage() {
     state.variant++;
     fetchData({ gentle: true });
-}
-
-// A signed figure like "+3 min", coloured by its sign. "--" (not measured) stays plain.
-function showDelta(id, value) {
-    const el = $(id);
-    el.textContent = value;
-    el.className = 'val ' + (/^\+\d/.test(value) ? 'positive' : /^-\d/.test(value) ? 'negative' : '');
 }
 
 // ===== SETTINGS =====

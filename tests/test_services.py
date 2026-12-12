@@ -30,7 +30,9 @@ class TestSolarService:
         january = get_daylight_delta(47.37, 8.54, date(2026, 1, 10))
         october = get_daylight_delta(47.37, 8.54, date(2026, 10, 5))
         assert january["sunset_milestone"] == {"time": "17:00", "days": 4}
-        assert january["sunrise_milestone"]["time"] == "08:00"
+        assert january["sunrise_milestone"] is None     # 08:00 is over a fortnight off
+        later = get_daylight_delta(47.37, 8.54, date(2026, 1, 13))
+        assert later["sunrise_milestone"] == {"time": "08:00", "days": 13}
         for key in ("sunset_milestone", "sunrise_milestone", "hour_mark", "autumn_twin"):
             assert october[key] is None, key
 
@@ -478,15 +480,14 @@ class TestUpliftEngine:
         assert "sun_ahead" not in by_day
         assert by_night["sun_ahead"].pool == "sun_ahead.again"
 
-        assert _format_facts(ctx(False))["temp_max"] == "4°C"
+        assert _format_facts(ctx(False))["sun"] == {"in_days": 0, "hours": 6, "temp_max": "4°C"}
         from services import uplift_content as content
         from services.uplift_engine import Picker, _lead, _season
         quiet = ctx(True)
         assert _lead(quiet, _season(quiet), Picker("x", JANUARY)) \
             in content.EVENINGS["returning_light"]["en"]
 
-        night = _format_facts(ctx(True))
-        assert night["tomorrow"] and night["temp_max"] == "9°C"
+        assert _format_facts(ctx(True))["sun"] == {"in_days": 1, "hours": 5, "temp_max": "9°C"}
 
     def test_pollen_stays_rare(self):
         """Hay fever: pollen may only come up on one day in POLLEN_EVERY_DAYS."""
@@ -637,27 +638,50 @@ class TestNeverClaimsUnbackedFacts:
 
         assert "ß" not in inspect.getsource(uplift_content)
 
-    def test_the_sky_follows_the_sun_not_the_code(self):
-        """Code 80 ("showers") with ten hours of sun is a sunny day in the box too."""
-        from services.uplift_engine import _sky
+    def test_the_sun_line_only_brings_sun(self):
+        """Today's sun, else the next sunny day, else nothing - rain is not news."""
+        from services.uplift_engine import _format_facts
 
-        assert _sky({"code": 80, "is_sunny": True, "sun_hours": 10}) == "sunny"
-        assert _sky({"code": 3, "sun_hours": 2}) == "mixed"
-        assert _sky({"code": 61, "sun_hours": 0, "precip": 5}) == "rain"
-        assert _sky({"code": 73, "is_sunny": True, "sun_hours": 6}) == "snow"
-        assert _sky({}) is None
+        grey = {"is_sunny": False, "sun_hours": 0, "temp_max": 5, "precip": 6}
+        some = {"is_sunny": False, "sun_hours": 2.4, "temp_max": 5}
+        ahead = {"next_sunny_in_days": 3, "next_sunny_weekday": 1, "next_sunny_hours": 4.4}
+        tuesday = {"in_days": 3, "hours": 4, "day": "Tuesday"}
 
-    @pytest.mark.parametrize('day,gains', [
-        (date(2026, 1, 20), True), (date(2026, 10, 5), False), (date(2026, 5, 1), False),
-        # Just after the solstice the day is still shorter than a week before.
-        (date(2026, 12, 22), False), (date(2026, 12, 27), True),
+        assert _format_facts(_ctx(today=grey))["sun"] is None
+        assert _format_facts(_ctx(today=grey, analysis=ahead))["sun"] == tuesday
+        assert _format_facts(_ctx(today=some))["sun"] == {"in_days": 0, "hours": 2, "temp_max": "5°C"}
+        assert _format_facts(_ctx(today=some, analysis=ahead))["sun"] == tuesday
+        assert _format_facts(_ctx())["sun"] is None                 # no forecast at all
+
+    @pytest.mark.parametrize('day,gain', [
+        (date(2026, 1, 20), 2), (date(2026, 10, 5), None), (date(2026, 5, 1), None),
+        # Just after the solstice the day gains seconds, not minutes.
+        (date(2026, 12, 22), None), (date(2026, 12, 27), None),
     ])
-    def test_gains_only_shown_while_they_are_gains(self, day, gains):
+    def test_gain_only_shown_while_the_days_gain(self, day, gain):
         from services.solar_service import get_daylight_delta
         from services.uplift_engine import _format_facts
 
-        facts = _format_facts(_ctx(day, get_daylight_delta(47.37, 8.54, day)))
-        assert facts["gains"] is gains
+        assert _format_facts(_ctx(day, get_daylight_delta(47.37, 8.54, day)))["gain_min"] == gain
+
+    def test_the_light_curve_spans_the_winter(self):
+        from services.solar_service import get_daylight_delta, light_curve
+        from services.uplift_engine import _curve
+
+        for outside in (date(2026, 11, 30), date(2026, 12, 6), date(2027, 3, 21), date(2027, 7, 1)):
+            assert light_curve(47.37, 8.54, outside) is None, outside
+
+        before = light_curve(47.37, 8.54, date(2026, 12, 12))
+        assert before["days_to_turn"] == 9 and before["today"][1] < 0.02
+        assert before["points"][0][0] == 0 and before["points"][-1] == [1, 1]
+        assert [month for _, month in before["months"]] == [12, 1, 2]
+
+        february = date(2027, 2, 20)
+        curve = _curve(47.37, 8.54, _ctx(february, get_daylight_delta(47.37, 8.54, february)))
+        assert curve["days_to_turn"] < 0 and 0.5 < curve["today"][1] < 0.65
+        assert curve["gained"] == "2 h 6 min"
+        just_after = date(2026, 12, 22)
+        assert _curve(47.37, 8.54, _ctx(just_after, get_daylight_delta(47.37, 8.54, just_after)))["gained"] is None
 
     @pytest.mark.parametrize('day,shown', [
         (date(2026, 1, 20), True), (date(2026, 12, 23), True),
@@ -701,19 +725,16 @@ class TestNeverClaimsUnbackedFacts:
             result = generate_uplift_data(47.37, 8.54, lang="en")
 
         assert result["facts"]["day_length"] == "--"
-        assert result["facts"]["delta_yesterday"] == "--"
+        assert result["facts"]["gain_min"] is None
+        assert result["facts"]["sun"] is None and result["facts"]["curve"] is None
         assert "0h 0m" not in result["text"]
         assert not re.search(r'\{\w+\}', result["text"]), "raw placeholder leaked"
 
-    def test_formatters_match_the_arithmetic_they_replaced(self):
-        from services.uplift_engine import format_duration, format_span, format_signed_span
+    def test_durations_read_as_hours_and_minutes(self):
+        from services.uplift_engine import format_duration
 
         assert format_duration(50580) == "14h 3m"
         assert format_duration(0) == "0h 0m"
-        assert format_span(73) == "1h 13m"
-        assert format_span(22) == "22m"
-        assert format_signed_span(22) == "+22 min"
-        assert format_signed_span(-73) == "-1h 13m"
 
 
 class TestGeocoding:
