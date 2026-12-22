@@ -14,7 +14,7 @@ Tuned for Central and Western Europe (Switzerland, Germany, Austria, the Benelux
 - The year has five phases, each with its own tone and look: the darkening (November to the solstice), the returning light (solstice to the March equinox, the fullest one), spring, summer and autumn.
 - Nothing is stated that was not measured, and shrinking days are never the topic.
 - English and German (Swiss spelling). Any city on Central European Time can be picked.
-- No accounts; place and language stay in the browser.
+- No accounts; place and language are saved in the browser, not on the server.
 
 ## Run locally
 
@@ -28,6 +28,7 @@ Texts live in `services/uplift_content.py`, the rules that choose them in `servi
 
 ## Changelog
 
+- **v0.7.3** - After the solstice the app counts the darkest days already behind you: three on 23 December, a week by Christmas, a month in early January. Today's message is there at once when the app is opened again, and stays when the connection fails; a much smaller forecast; an open page follows the change of season; the returning light in snow, blue and gold
 - **v0.7.1** - On grey winter days a line now and then on how much brighter it is outside than in; the sun line stays away when the message already tells of the sun; a line icon beside the title for each phase of the year
 - **v0.7** - A calmer card: the message leads, and under it at most one picture of the day - in winter a curve of the day length from December to the spring equinox with today on it. Sunrise, sunset and the sun to look forward to take one quiet line each; warm paper, line icons
 - **v0.6.9** - About 60 new nature lines for December to March in the lowland, some for grey, wet and cold days; sunset and sunrise milestones only from two weeks ahead; browsers fetch new files after an update

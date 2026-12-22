@@ -76,7 +76,9 @@ def test_uplift_returns_text_and_well_formed_facts(client):
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunrise'])
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunset'])
     assert facts['gain_min'] is None or facts['gain_min'] >= 1
-    assert facts['sun']['in_days'] in (0, 1) and isinstance(facts['sun']['hours'], int)
+    # No sun line on the days the message itself tells of the sun.
+    sun = facts['sun']
+    assert sun is None or (sun['in_days'] in (0, 1) and isinstance(sun['hours'], int))
     assert facts['curve'] is None or len(facts['curve']['points']) > 30
 
 
@@ -85,11 +87,37 @@ def test_uplift_takes_the_forecast_the_browser_sends(client):
     sent = _weather_payload()
     sent['daily']['temperature_2m_max'] = [21] * 7
 
-    data = client.post('/api/uplift', json={'forecast': sent, 'pollen': None}).get_json()
+    # A message that says nothing of the sun, so the line under it always shows.
+    with patch('services.uplift_engine._compose', return_value=('Lead.', 'Companion.', False)):
+        data = client.post('/api/uplift', json={'forecast': sent, 'pollen': None}).get_json()
     assert data['success']
     assert data['facts']['sun']['temp_max'] == '21°C'
     for body in (None, {'forecast': None, 'pollen': None}, [1], 'x'):      # browser fetch failed, or junk
         assert client.post('/api/uplift', json=body).get_json()['success']
+
+
+def test_uplift_takes_the_place_from_the_body(client):
+    """In the URL it would end up in the access log; pages from before still send it there."""
+    def day_length(**request):
+        return client.post('/api/uplift', **request).get_json()['facts']['day_length']
+
+    hamburg = day_length(json={'lat': 53.55, 'lon': 10.0})
+    assert hamburg == day_length(query_string={'lat': 53.55, 'lon': 10.0}) != day_length(json={})
+    for lat in ('x', None, [1]):
+        assert client.post('/api/uplift', json={'lat': lat, 'lon': 8.54}).status_code == 400
+    assert client.post('/api/uplift', json={'forecast': 'x' * 100_000}).status_code == 413
+
+
+def test_an_open_page_can_tell_that_it_is_out_of_date(client):
+    """The answer names the phase and version the page itself was made with."""
+    data, page = client.get('/api/uplift').get_json(), client.get('/').get_data(as_text=True)
+    assert f'data-phase="{data["phase"]}"' in page and f'data-version="{data["version"]}"' in page
+
+
+@pytest.mark.parametrize('now,asked', [('2026-12-21T12:00', False), ('2027-02-10T12:00', True)])
+def test_the_browser_asks_for_pollen_only_in_its_months(client, monkeypatch, now, asked):
+    monkeypatch.setenv('SEASONAL_NOW', now)
+    assert ('data-pollen-url="https://' in client.get('/').get_data(as_text=True)) is asked
 
 
 @pytest.mark.parametrize('lang', ['en', 'de', 'xyz'])

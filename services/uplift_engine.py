@@ -61,6 +61,12 @@ POLLEN_NOTICEABLE = 20   # grains per m³
 # How long after the solstice "the year has turned" is news.
 TURNED_DAYS = 12
 
+# The darkest days of the year lie on both sides of the solstice, so half of
+# them are over by then, and every day after it puts two more behind us. The
+# day one of these spans is complete - a week of them around Christmas - is
+# the day's news.
+DARKEST_SPANS = {3: "days", 7: "week", 14: "fortnight", 30: "month"}
+
 # Within this many minutes of the shortest day, the year "stands almost still".
 NEAR_SHORTEST_MIN = 20
 
@@ -408,14 +414,18 @@ def _since_solstice(ctx):
     return Signal("since_solstice", 70, {"hours_gained": _span_text(minutes, ctx.lang)})
 
 
+def _days_since_solstice(ctx):
+    return (ctx.today - date(ctx.today.year if ctx.today.month == 12 else ctx.today.year - 1,
+                             12, 21)).days
+
+
 def _turned(ctx):
     """
     The first days after the solstice, when the gain is still seconds and
     the other signals have little to count. The evenings are already
     measurably later, so that is the figure to give.
     """
-    since = (ctx.today - date(ctx.today.year if ctx.today.month == 12 else ctx.today.year - 1,
-                              12, 21)).days
+    since = _days_since_solstice(ctx)
     if ctx.phase != "returning_light" or not 1 <= since <= TURNED_DAYS:
         return None
     data = {"days_since": since, **_counted(since, "days", lang=ctx.lang)}
@@ -423,6 +433,25 @@ def _turned(ctx):
     if later >= 1:
         data.update(sunset_later=later, **_counted(later, "minutes", lang=ctx.lang))
     return Signal("turned", 82, data)
+
+
+def _darkest_over(ctx):
+    """
+    Every day between today and its twin before the solstice was darker than
+    today, so those are the darkest days of the year, and they are over. Once
+    the twin lies in November, _autumn_twin has the better story.
+    """
+    twin = ctx.solar.get("autumn_twin")
+    if ctx.phase != "returning_light" or not twin or twin.month != 12:
+        return None
+    darker, since = (ctx.today - twin).days - 1, _days_since_solstice(ctx)
+    if darker < min(DARKEST_SPANS):
+        return None
+    data = {"darker_days": darker, "days_since": since, **_counted(since, "days", lang=ctx.lang)}
+    for days, span in DARKEST_SPANS.items():
+        if days in (darker, darker - 1):        # two more each day, so this holds once
+            return Signal("darkest_over", EVENT_WEIGHT, data, pool=f"darkest_over.{span}")
+    return Signal("darkest_over", 70, data)
 
 
 def _autumn_twin(ctx):
@@ -790,6 +819,7 @@ SIGNALS = (
     _turning_day,           # 95, event
     _equinox_day,           # 90, event
     _custom,                # 90 event / 80 soon / 55 season
+    _darkest_over,          # 90 event / 70
     _first_sun,             # 88 / 70
     _evenings_turned,       # 85
     _turned,                # 82

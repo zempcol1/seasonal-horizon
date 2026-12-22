@@ -89,6 +89,8 @@ const state = {
 
 let dataController = null;
 let fetchedAt = 0;
+let shownKey = null;     // whose message is on the card, see messageKey
+const openedAt = Date.now();
 let upstream = null;     // forecast and pollen as Open-Meteo gave them
 let searchController = null;
 let searchTimer = null;
@@ -111,6 +113,7 @@ function init() {
     $('location-label').textContent = state.city;
     document.documentElement.lang = state.lang;
     applyLabels();
+    restoreMessage();
     fetchData();
 }
 
@@ -144,80 +147,124 @@ function changeLanguage(lang) {
 }
 
 // ===== DATA FETCHING =====
-// `gentle` keeps the card in place and only cross-fades the message - for
-// "another thought", where the figures do not change.
-async function fetchData({ gentle = false } = {}) {
-    if (dataController) {
-        dataController.abort();
+// What a message belongs to: a place, a language and a day.
+const messageKey = () =>
+    [defaults.version, state.lat, state.lon, state.lang, new Date().toDateString()].join('|');
+
+// The message holds all day, so one already seen today is there at once;
+// fetchData then looks whether anything changed.
+function restoreMessage() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('sh_today'));
+        if (saved && saved.key === messageKey()) showData(saved.data);
+    } catch (e) {
+        console.error('Saved message unreadable:', e);
     }
+}
+
+// While today's message for this place is on the card it stays there until the
+// new one arrives. `another` asks for a different thought: the message fades,
+// and the forecast is not fetched again.
+async function fetchData({ another = false } = {}) {
+    if (dataController) dataController.abort();
     dataController = new AbortController();
+    const { signal } = dataController;
 
-    const labels = labelsFor();
     const message = $('message');
+    const keep = shownKey === messageKey();
 
-    if (gentle) {
+    if (another) {
         message.classList.add('fading');
-    } else {
+    } else if (!keep) {
         $('loader').classList.remove('hidden');
         $('content').classList.add('hidden');
     }
-    $('another-btn').disabled = true;
+    $('another-btn').disabled = another || !keep;
 
     try {
-        // "Another thought" is the same place and day, so the forecast stays.
-        if (!gentle || !upstream) upstream = await fetchUpstream(dataController.signal);
-        const res = await fetch(
-            `/api/uplift?lat=${state.lat}&lon=${state.lon}&lang=${state.lang}&v=${state.variant}`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(upstream),
-                signal: dataController.signal
-            }
-        );
-
+        if (!another || !upstream) upstream = await fetchUpstream(signal);
+        const res = await fetch(`/api/uplift?lang=${state.lang}&v=${state.variant}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat: state.lat, lon: state.lon, ...upstream }),
+            signal
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
 
-        if (data.success) {
-            fetchedAt = Date.now();
-            showMessage(data.lead, data.companion);
-            showFacts(data.facts, labels);
-        } else {
-            showMessage(data.error || labels.connectionError, '');
+        fetchedAt = Date.now();
+        if (!state.variant) {
+            localStorage.setItem('sh_today', JSON.stringify({ key: messageKey(), data }));
         }
+        // On the home screen a page stays open for days. Its colours, icon and
+        // code are from when it was opened, so it starts over when those moved
+        // on - but never just after opening, which could go round in circles.
+        if ((data.phase !== phase || data.version !== defaults.version) && Date.now() - openedAt > 60000) {
+            location.reload();
+            return;
+        }
+        if (keep && !another && data.lead !== $('lead').textContent) {
+            message.classList.add('fading');
+            await new Promise(done => setTimeout(done, 250));
+            if (signal.aborted) return;
+        }
+        showData(data);
     } catch (e) {
-        if (e.name === 'AbortError') return;
+        if (signal.aborted) return;
         console.error('Fetch error:', e);
-        showMessage(labels.connectionError, '');
+        fetchedAt = 0;      // ask again at the next chance
+        // Without a connection today's message still holds.
+        if (another || !keep) {
+            shownKey = null;
+            showMessage(labelsFor().connectionError, '');
+        }
+        revealCard();
     }
+}
 
+function showData(data) {
+    showMessage(data.lead, data.companion);
+    showFacts(data.facts, labelsFor());
+    shownKey = messageKey();
+    revealCard();
+}
+
+function revealCard() {
     $('another-btn').disabled = false;
-    message.classList.remove('fading');
+    $('message').classList.remove('fading');
     $('loader').classList.add('hidden');
     $('content').classList.remove('hidden');
 }
 
 // Open-Meteo limits calls per IP, and the server shares its IP with many
-// others, so the browser asks itself. Pollen comes along every time: the
-// server only needs it on a few days, which the browser cannot know.
+// others, so the browser asks itself. In the pollen months pollen comes along
+// every time: the server only needs it on a few days, which the browser
+// cannot know. In the other months the page has no address for it.
 async function fetchUpstream(signal) {
     const place = `&latitude=${state.lat}&longitude=${state.lon}`;
     const [forecast, pollen] = await Promise.all([
         fetchJson(defaults.forecastUrl + place, signal),
-        fetchJson(defaults.pollenUrl + place, signal)
+        defaults.pollenUrl ? fetchJson(defaults.pollenUrl + place, signal) : null
     ]);
     return { forecast, pollen };
 }
 
-// Null if it fails; the server then asks on its own.
+// Null if it fails or takes over four seconds; the server then asks on its own.
+// Not AbortSignal.any, which iPhones only know from iOS 17.4.
 async function fetchJson(url, signal) {
+    const own = new AbortController();
+    const stop = () => own.abort();
+    const timer = setTimeout(stop, 4000);
+    signal.addEventListener('abort', stop);
     try {
-        const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) });
+        const res = await fetch(url, { signal: own.signal });
         return res.ok ? await res.json() : null;
     } catch (e) {
-        if (e.name === 'AbortError') throw e;
+        if (signal.aborted) throw e;
         return null;
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', stop);
     }
 }
 
@@ -291,7 +338,7 @@ function showCurve(curve, labels) {
 
 function anotherMessage() {
     state.variant++;
-    fetchData({ gentle: true });
+    fetchData({ another: true });
 }
 
 // ===== SETTINGS =====
@@ -410,12 +457,14 @@ function selectCity(name, lat, lon, country) {
 // when it comes back into view, so it never shows this morning's message at
 // night or yesterday's today.
 const STALE_AFTER_MS = 30 * 60 * 1000;
-document.addEventListener('visibilitychange', () => {
+function refreshIfStale() {
     if (document.hidden || Date.now() - fetchedAt < STALE_AFTER_MS) return;
     state.variant = 0;
     applyLabels();
     fetchData();
-});
+}
+document.addEventListener('visibilitychange', refreshIfStale);
+window.addEventListener('online', refreshIfStale);
 
 // ===== START =====
 init();

@@ -51,6 +51,10 @@ FORECAST_QUERY = {
     "timezone": TIMEZONE,
     "past_days": PAST_DAYS,
     "forecast_days": FORECAST_DAYS,
+    # The clouds only matter over today's LID_HOURS. 16 hours either way hold
+    # them at any time of day; all 37 days would be seven times the size.
+    "past_hours": 16,
+    "forecast_hours": 16,
 }
 
 

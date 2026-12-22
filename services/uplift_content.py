@@ -321,6 +321,66 @@ SIGNALS = {
         ],
     },
 
+    # {darker_days} {days_since} {days}
+    "darkest_over": {
+        "en": [
+            "Today is already longer than each of the last {darker_days} days. The light is further along than it feels.",
+            "The days around the solstice mirror each other. Only {days_since} {days} after it, the {darker_days} darkest days of the year are already over.",
+            "{days_since} {days} since the turn, and today already has more daylight than any of the last {darker_days} days.",
+            "The {darker_days} darkest days of the year are behind you. By tomorrow it is two more.",
+            "Half of the darkest days had passed before the solstice even came. That is why the {darker_days} darkest of the year are already behind you.",
+        ],
+        "de": [
+            "Der heutige Tag ist schon länger als jeder der letzten {darker_days} Tage. Das Licht ist weiter, als es sich anfühlt.",
+            "Rund um die Sonnenwende spiegeln sich die Tage. Nur {days_since} {days} danach sind die {darker_days} dunkelsten Tage des Jahres schon vorbei.",
+            "{days_since} {days} seit der Wende, und der heutige Tag hat schon mehr Licht als jeder der letzten {darker_days} Tage.",
+            "Die {darker_days} dunkelsten Tage des Jahres liegen hinter dir. Morgen sind es schon zwei mehr.",
+            "Die Hälfte der dunkelsten Tage war schon vorbei, bevor die Sonnenwende kam. Darum liegen die {darker_days} dunkelsten des Jahres jetzt schon hinter dir.",
+        ],
+    },
+    "darkest_over.days": {
+        "en": [
+            "The three darkest days of the year are already behind you.",
+            "Only {days_since} {days} since the turn, and the three darkest days of the year are already over.",
+        ],
+        "de": [
+            "Die drei dunkelsten Tage des Jahres liegen schon hinter dir.",
+            "Erst {days_since} {days} seit der Wende, und die drei dunkelsten Tage des Jahres sind schon vorbei.",
+        ],
+    },
+    "darkest_over.week": {
+        "en": [
+            "The darkest week of the year is already over.",
+            "Today is longer than each of the last seven days. The darkest week of the year is behind you.",
+            "Only {days_since} {days} since the turn, and the darkest week of the year is already over.",
+        ],
+        "de": [
+            "Die dunkelste Woche des Jahres ist schon vorbei.",
+            "Der heutige Tag ist länger als jeder der letzten sieben. Die dunkelste Woche des Jahres liegt hinter dir.",
+            "Erst {days_since} {days} seit der Wende, und die dunkelste Woche des Jahres ist schon vorbei.",
+        ],
+    },
+    "darkest_over.fortnight": {
+        "en": [
+            "The two darkest weeks of the year are over, and the year itself is not even finished.",
+            "Today is longer than each of the last fourteen days. The two darkest weeks of the year are behind you.",
+        ],
+        "de": [
+            "Die zwei dunkelsten Wochen des Jahres sind vorbei, und das Jahr ist noch nicht einmal zu Ende.",
+            "Der heutige Tag ist länger als jeder der letzten vierzehn. Die zwei dunkelsten Wochen des Jahres liegen hinter dir.",
+        ],
+    },
+    "darkest_over.month": {
+        "en": [
+            "The thirty darkest days of the year are behind you. It can still get colder, but not darker.",
+            "The darkest month of the year is over. By daylight it began in early December, and it ended yesterday.",
+        ],
+        "de": [
+            "Die dreissig dunkelsten Tage des Jahres liegen hinter dir. Kälter kann es noch werden, dunkler nicht.",
+            "Der dunkelste Monat des Jahres ist vorbei. Nach dem Licht gerechnet begann er Anfang Dezember und ging gestern zu Ende.",
+        ],
+    },
+
     # {minutes_left} {minutes} {days_to_solstice} {days}
     "near_shortest": {
         "en": [
@@ -2239,6 +2299,12 @@ EVENINGS = {
 # can come along; they use the same data as their own pools.
 
 ALSO = {
+    "darkest_over": {
+        "en": ["And today is already longer than each of the last {darker_days} days.",
+               "The {darker_days} darkest days of the year are already over."],
+        "de": ["Und der heutige Tag ist schon länger als jeder der letzten {darker_days} Tage.",
+               "Die {darker_days} dunkelsten Tage des Jahres sind schon vorbei."],
+    },
     "turned": {
         "en": ["And the sun already sets {sunset_later} {minutes} later than at its earliest.",
                "Since mid-December the sunset has moved back by {sunset_later} {minutes}.",

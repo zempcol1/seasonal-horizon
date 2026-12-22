@@ -26,11 +26,8 @@
     --border: #e6dfd2;
     --soft: #f7fafc;
 
-    /* The season's sky - set per phase below; the returning light is the default. */
-    --top: #22325a;
-    --mid: #4f66a3;
-    --bottom: #e7a27a;
-    --accent: #a34f28;
+    /* The sun and its light on the card. The sky and the accent are set per phase below. */
+    --sun: var(--accent);
 }
 
 /* One sky per phase of the year, set by the server on <html>. */
@@ -40,11 +37,19 @@ html[data-phase="darkening"] {
     --bottom: #7a5470;
     --accent: #6b5aa6;
 }
+/* A winter dawn, in the colours of its home screen icon: snow with a little
+   warmth in it, blue for the labels, and gold for the sun and its light. */
 html[data-phase="returning_light"] {
     --top: #22325a;
-    --mid: #4f66a3;
-    --bottom: #e7a27a;
-    --accent: #a34f28;
+    --mid: #6474b6;
+    --bottom: #f8c4a6;
+    --accent: #33599f;
+    --sun: #ee9b26;
+    --card: #fffdfb;
+    --text: #2b2a3a;
+    --text-light: #56536a;
+    --muted: #66637a;
+    --border: #ede6e8;
 }
 html[data-phase="spring"] {
     --top: #2f7d74;
@@ -329,11 +334,11 @@ h1 {
 /* Lines keep their weight however wide the card is. */
 #curve-svg * { vector-effect: non-scaling-stroke; }
 .curve-ahead, .curve-past { fill: none; stroke-linecap: round; }
-.curve-ahead { stroke: #b3a995; stroke-width: 2; }
-.curve-past { stroke: var(--accent); stroke-width: 2.6; }
-.curve-area { fill: var(--accent); opacity: 0.14; }
-.curve-turn { fill: var(--card); stroke: #9c9383; stroke-width: 1.4; }
-.curve-today { fill: var(--accent); stroke: var(--card); stroke-width: 2.5; }
+.curve-ahead { stroke: var(--muted); stroke-width: 2; opacity: 0.5; }
+.curve-past { stroke: var(--sun); stroke-width: 2.6; }
+.curve-area { fill: var(--sun); opacity: 0.18; }
+.curve-turn { fill: var(--card); stroke: var(--muted); stroke-width: 1.4; }
+.curve-today { fill: var(--sun); stroke: var(--card); stroke-width: 2.5; }
 
 /* The months where they begin; the line ends in spring. */
 .curve-axis {
@@ -363,7 +368,7 @@ h1 {
     color: var(--text);
 }
 
-.sun-line .icon { color: var(--accent); }
+.sun-line .icon { color: var(--sun); }
 
 .positive { color: var(--positive); font-weight: 500; }
 
