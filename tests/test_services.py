@@ -317,6 +317,7 @@ PROBES = {
     "_warming": lambda: _ctx(analysis={"temp_trend": "warming", "temp_change": 3.1}),
     "_since_solstice": lambda: _ctx(),
     "_turned": lambda: _ctx(date(2025, 12, 25), {**SOLAR, "sunset_later_sec": 250}),
+    "_darkest_over": lambda: _ctx(date(2025, 12, 24), {**SOLAR, "autumn_twin": date(2025, 12, 18)}),
     "_warmest_since": lambda: _ctx(today={"temp_max": 11},
                                    analysis={"warmest_since": "2025-12-28"}),
     "_pollen": lambda: _ctx(date(2026, 3, 1), pollen={"alder": 80}),
@@ -414,6 +415,32 @@ class TestUpliftEngine:
         assert _since_solstice(_ctx(solar=small)).data["hours_gained"] == "2 minutes"
         assert _since_solstice(_ctx(solar=small, lang="de")).data["hours_gained"] == "2 Minuten"
         assert _since_solstice(_ctx()).data["hours_gained"] == "31 minutes"
+
+    @pytest.mark.parametrize('year', [2026, 2027, 2028])
+    @pytest.mark.parametrize('lat', [45.46, 47.37, 53.55])
+    def test_the_darkest_days_are_counted_not_guessed(self, year, lat):
+        """The days said to be over are the darkest of the winter; each span is news once."""
+        from services.solar_service import _day_length, get_daylight_delta
+        from services.uplift_engine import EVENT_WEIGHT, _autumn_twin, _darkest_over
+        from astral import Observer
+
+        length = {day: _day_length(Observer(lat, 8.54), day)
+                  for day in (date(year, 11, 1) + timedelta(days=n) for n in range(120))}
+        news = []
+        for day in (date(year, 12, 21) + timedelta(days=n) for n in range(40)):
+            ctx = _ctx(day, get_daylight_delta(lat, 8.54, day))
+            signal = _darkest_over(ctx)
+            assert not (signal and _autumn_twin(ctx)), "one takes over from the other"
+            if not signal:
+                continue
+            count = signal.data["darker_days"]
+            darkest = sorted(length, key=length.get)[:count]
+            assert max(darkest) < day and all(length[d] < length[day] for d in darkest)
+            if signal.weight >= EVENT_WEIGHT:
+                news.append((signal.pool.split(".")[1], day.day))
+        assert [span for span, _ in news] == ["days", "week", "fortnight", "month"]
+        if year == 2026:
+            assert [day for _, day in news] == [23, 25, 29, 6]
 
     def test_one_day_away_reads_tomorrow(self):
         from services.uplift_engine import Picker, _lead, _sunset_milestone
