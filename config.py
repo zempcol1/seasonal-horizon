@@ -40,7 +40,7 @@ class Config:
     # Logging
     LOG_LEVEL: str = os.environ.get('LOG_LEVEL', 'INFO')
     
-    # Shown in the settings; the changelog is in the README
+    # Shown in the settings; the changelog is in CHANGELOG.md
     VERSION: str = 'v0.7.3'
 
     # Default location (Zurich)
