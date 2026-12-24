@@ -23,13 +23,15 @@ more sign along, in a sentence of its own (content.ALSO).
 - The message stays the same all day for one place, and each pool steps
   through its lines day by day, so a line comes back only once the pool is
   used up. `variant` asks for another message.
+- What the last message told of counts half the next day. The browser
+  remembers those topics and sends them along; the server keeps nothing.
 - After dusk the day is over. Signals about today's daytime step back, and
   the weather shown is tomorrow's - see DAYTIME_ONLY.
 """
 
 import random
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 
 from config import now as local_now
@@ -67,6 +69,18 @@ TURNED_DAYS = 12
 # the day's news.
 DARKEST_SPANS = {3: "days", 7: "week", 14: "fortnight", 30: "month"}
 
+# Signals that tell of the same thing. A message takes at most one of each
+# group, so it never gives two figures for one sunset.
+SAME_TOPIC = {
+    "turned": "sunset", "sunset_milestone": "sunset", "evenings_turned": "sunset", "dusk_light": "sunset",
+    "mornings_turned": "sunrise", "sunrise_milestone": "sunrise",
+    "since_solstice": "day length", "daily_gain": "day length", "hour_mark": "day length",
+    "autumn_twin": "day length", "darkest_over": "day length",
+}
+
+# On one day in this many the nature line is one that fits the day's weather.
+WEATHER_LINE_EVERY_DAYS = 3
+
 # Within this many minutes of the shortest day, the year "stands almost still".
 NEAR_SHORTEST_MIN = 20
 
@@ -77,7 +91,7 @@ NEAR_SHORTEST_MIN = 20
 DAYTIME_ONLY = frozenset([
     "sunny_today", "some_sun", "first_sun", "sunny_streak", "frost_clear", "frost",
     "fog", "hochnebel", "warmest_since", "mild_day", "rainy_day", "uv_strength",
-    "dusk_light", "bees", "pollen",
+    "dusk_light", "bees", "pollen", "sun_window",
 ])
 
 # What counts as a mild day, and as a wet one, in the weeks before the solstice.
@@ -92,14 +106,11 @@ CUSTOMS_LON = (7.70, 9.00)
 
 # ===== Formatting =====
 
-def format_duration(seconds):
-    """Seconds as "14h 3m"."""
-    return f"{int(seconds // 3600)}h {int((seconds % 3600) // 60)}m"
-
-
 def _span_text(minutes, lang):
     """Minutes for a sentence: "22 minutes", "1 h 13 min" / "22 Minuten", "1 Std. 13 Min."."""
     hours, mins = abs(minutes) // 60, abs(minutes) % 60
+    if hours and not mins:
+        return f"{hours} {_noun(hours, 'hours', lang)}"
     if not hours:
         return f"{mins} {_noun(mins, 'minutes', lang)}"
     return f"{hours} Std. {mins} Min." if lang == "de" else f"{hours} h {mins} min"
@@ -198,11 +209,12 @@ class Picker:
     day: date
     variant: int = 0
 
-    def pick(self, pool, name):
+    def pick(self, pool, name, every=1):
+        """The pool's line for today; `every` is for pools used only one day in so many."""
         if not pool:
             return None
-        start = random.Random(f"{self.place}:{name}").randrange(len(pool))
-        return pool[(start + self.day.toordinal() + self.variant) % len(pool)]
+        start = random.Random(f"{self.place}:{name}").randrange(1000)
+        return pool[(start + self.day.toordinal() // every + self.variant) % len(pool)]
 
     def rng(self, name=""):
         """For the weighted draws of the lead and the sign beside it."""
@@ -274,10 +286,17 @@ class Context:
     pollen: dict = field(default_factory=dict)
     evening: bool = False                           # after dusk
     tomorrow: dict = field(default_factory=dict)    # tomorrow's row of the forecast
+    hour: int = 0                                   # on the clock, for what is over by the afternoon
+    seen: frozenset = frozenset()                   # keys of the signals in the reader's last message
 
     @property
     def is_cold(self):
         return self.phase in COLD_PHASES
+
+    @property
+    def is_winter_sun(self):
+        """November to February, when the sun stands low and a sunny day is a reason to go out."""
+        return self.is_cold and self.today.month != 3
 
     @property
     def outlook(self):
@@ -285,10 +304,13 @@ class Context:
         return self.tomorrow if self.evening and self.tomorrow else self.weather
 
 
-def _build_context(solar, weather, today, lang, customs=False, pollen=None, evening=False):
+def _build_context(solar, weather, today, lang, customs=False, pollen=None, evening=False,
+                   hour=0, seen=()):
     forecast = weather.get("forecast") or []
     return Context(
         evening=evening,
+        hour=hour,
+        seen=frozenset(seen),
         tomorrow=forecast[1] if len(forecast) > 1 else {},
         today=today,
         lang=lang,
@@ -348,9 +370,7 @@ def _solstice_countdown(ctx):
     days = (date(ctx.today.year, 12, 21) - ctx.today).days
     if days > 14:
         return None
-    return Signal("solstice_countdown", 80, {
-        "days_to_solstice": days, **_counted(days, "days", "days_dat", lang=ctx.lang),
-    })
+    return Signal("solstice_countdown", 80, _countdown("days_to_solstice", days, ctx.lang))
 
 
 def _near_shortest(ctx):
@@ -376,9 +396,7 @@ def _equinox_countdown(ctx):
     days = (date(ctx.today.year, 3, 20) - ctx.today).days
     if not 1 <= days <= 10:
         return None
-    return Signal("equinox_countdown", 65, {
-        "days_to_equinox": days, **_counted(days, "days", "days_dat", lang=ctx.lang),
-    })
+    return Signal("equinox_countdown", 65, _countdown("days_to_equinox", days, ctx.lang))
 
 
 def _evenings_turned(ctx):
@@ -472,7 +490,7 @@ def _daily_gain(ctx):
     return Signal("daily_gain", 60 if ctx.phase == "returning_light" else 45, {
         "delta": delta,
         **_counted(delta, "minutes", lang=ctx.lang),
-        "day_length": format_duration(ctx.solar["day_len_sec"]),
+        "day_length": _span_text(int(ctx.solar["day_len_sec"] // 60), ctx.lang),
         "sunrise": _clock(ctx.solar["sunrise"]),
         "sunset": _clock(ctx.solar["sunset"]),
     }, pool="daily_gain.fast" if delta >= 3 else "daily_gain")
@@ -522,7 +540,7 @@ def _peak_light(ctx):
     if ctx.phase != "summer" or ctx.today.month not in (6, 7) or not ctx.solar:
         return None
     return Signal("peak_light", 45, {
-        "day_length": format_duration(ctx.solar["day_len_sec"]),
+        "day_length": _span_text(int(ctx.solar["day_len_sec"] // 60), ctx.lang),
         "sunset": _clock(ctx.solar["sunset"]),
     })
 
@@ -553,17 +571,31 @@ def _sun_ahead(ctx):
     """
     if ctx.evening and ctx.weather.get("is_sunny") and ctx.tomorrow.get("is_sunny"):
         return Signal("sun_ahead", 85 if ctx.is_cold else 60, {
-            "sunny_day": _weekday_name(ctx.tomorrow["weekday_index"], ctx.lang),
             "when": _when(1, ctx.lang),
             **_sun_hours_data(ctx.tomorrow["sun_hours"], ctx.lang),
         }, pool="sun_ahead.again")
     days = ctx.analysis.get("next_sunny_in_days")
     if days is None or days > 4:
         return None
-    return Signal("sun_ahead", 85 if ctx.is_cold else 60, {
-        "sunny_day": _weekday_name(ctx.analysis["next_sunny_weekday"], ctx.lang),
-        "when": _when(days, ctx.lang),
-        **_sun_hours_data(ctx.analysis["next_sunny_hours"], ctx.lang),
+    data = {"when": _when(days, ctx.lang),
+            **_sun_hours_data(ctx.analysis["next_sunny_hours"], ctx.lang)}
+    if days > 1:        # nobody calls tomorrow by its weekday
+        data["sunny_day"] = _weekday_name(ctx.analysis["next_sunny_weekday"], ctx.lang)
+    return Signal("sun_ahead", 85 if ctx.is_cold else 60, data,
+                  pool="sun_ahead.tomorrow" if days == 1 else "sun_ahead")
+
+
+def _sun_window(ctx):
+    """
+    A dull day whose sun comes nearly all within two hours: the one day on
+    which knowing the time is worth something. Over once those hours are.
+    """
+    window = ctx.weather.get("sun_window")
+    if not ctx.is_cold or not window or ctx.weather.get("is_sunny") or ctx.hour >= window[1]:
+        return None
+    return Signal("sun_window", EVENT_WEIGHT, {
+        "sun_from": window[0], "sun_to": window[1],
+        **_sun_hours_data(ctx.weather.get("sun_hours") or 1, ctx.lang),
     })
 
 
@@ -580,8 +612,9 @@ def _hochnebel(ctx):
 
 
 def _snow(ctx):
+    """Good news in autumn and winter; from the equinox on it no longer is."""
     snow_cm = ctx.weather.get("snow_cm") or 0
-    if ctx.weather.get("code") not in SNOW_CODES and snow_cm < 1:
+    if ctx.phase in ("spring", "summer") or ctx.weather.get("code") not in SNOW_CODES and snow_cm < 1:
         return None
     if ctx.analysis.get("first_snow") and ctx.phase in ("autumn", "darkening"):
         return Signal("snow", 88, {}, pool="snow.first")
@@ -597,7 +630,7 @@ def _sunny_today(ctx):
         return None
     return Signal("sunny_today", 75 if ctx.is_cold else 50,
                   _sun_hours_data(ctx.weather["sun_hours"], ctx.lang),
-                  pool="sunny_today.winter" if ctx.is_cold else "sunny_today")
+                  pool="sunny_today.winter" if ctx.is_winter_sun else "sunny_today")
 
 
 def _warmest_since(ctx):
@@ -674,7 +707,8 @@ def _mild_day(ctx):
 
 def _rainy_day(ctx):
     """A properly wet day in the dark weeks: a reason to stay in, and enjoy it."""
-    if ctx.phase != "darkening" or (ctx.weather.get("precip") or 0) < RAINY_DAY_MM             or ctx.weather.get("code") in SNOW_CODES or (ctx.weather.get("snow_cm") or 0) >= 1:
+    if ctx.phase != "darkening" or (ctx.weather.get("precip") or 0) < RAINY_DAY_MM \
+            or ctx.weather.get("code") in SNOW_CODES or (ctx.weather.get("snow_cm") or 0) >= 1:
         return None
     return Signal("rainy_day", 50, {})
 
@@ -820,6 +854,7 @@ SIGNALS = (
     _equinox_day,           # 90, event
     _custom,                # 90 event / 80 soon / 55 season
     _darkest_over,          # 90 event / 70
+    _sun_window,            # 90, on a handful of days a winter
     _first_sun,             # 88 / 70
     _evenings_turned,       # 85
     _turned,                # 82
@@ -861,10 +896,15 @@ SIGNALS = (
 
 
 def _signals(ctx):
-    """Every signal that holds today - or still holds tonight - strongest first."""
+    """
+    Every signal that holds today - or still holds tonight - strongest first.
+    What the reader's last message was about counts half, unless it is an event.
+    """
     found = [s for s in (signal(ctx) for signal in SIGNALS) if s is not None]
     if ctx.evening:
         found = [s for s in found if s.key not in DAYTIME_ONLY]
+    found = [replace(s, weight=s.weight // 2) if s.key in ctx.seen and s.weight < EVENT_WEIGHT else s
+             for s in found]
     return sorted(found, key=lambda s: s.weight, reverse=True)
 
 
@@ -883,7 +923,7 @@ def _select(ctx, picker):
 _SUNNY_LEADS = frozenset(["sunny_today", "frost_clear", "first_sun"])
 
 
-def _conditions(weather):
+def _conditions(weather, month):
     """Which of the nature lines' weather tags hold today."""
     if not weather:
         return set()
@@ -894,7 +934,8 @@ def _conditions(weather):
         "wet": (weather.get("precip") or 0) >= 2,
         "frost": low is not None and low <= 0,
         "snow": weather.get("code") in SNOW_CODES or (weather.get("snow_cm") or 0) > 0,
-        "warm": high is not None and high >= 15,
+        # Fifteen degrees are a warm day in March, but not in July.
+        "warm": high is not None and high >= (20 if 5 <= month <= 9 else 15),
         "cold": high is not None and high <= 3,
     }
     return {name for name, holds in checks.items() if holds}
@@ -916,32 +957,42 @@ def _companion(ctx, lead, picker):
     """
     One line from nature, or a nudge outside when the winter sun is out.
 
-    Nature lines carry weather tags; a tagged line is only offered when its
-    weather holds, so frost is mentioned on frosty days and not on warm ones.
+    Most lines hold all month or for one half of it. Those tagged with a
+    weather are only offered when it holds, so frost is mentioned on frosty
+    days, and they get days of their own: mixed in, they would change the
+    length of the pool from day to day and bring lines back too soon.
     """
-    if ctx.is_cold and lead.key in _SUNNY_LEADS:
+    if ctx.is_winter_sun and lead.key in _SUNNY_LEADS:
         return picker.pick(_localized(content.SUN_ENJOYMENT, ctx.lang), "sun_enjoyment")
 
-    month = content.NATURE[ctx.region][ctx.today.month]
-    holds = {"any"} | _conditions(ctx.outlook)
-    pool = [line for tag, lines in month.items() if tag in holds
-            for line in _localized(lines, ctx.lang)]
+    month, name = content.NATURE[ctx.region][ctx.today.month], f"nature.{ctx.region}.{ctx.today.month}"
+    weather = _conditions(ctx.outlook, ctx.today.month)
+
+    def lines(tags):
+        return [line for tag, pool in month.items() if tag in tags
+                for line in _localized(pool, ctx.lang)]
+
+    fitting = lines(weather)
     # A grey winter day gets its own invitation now and then: it is still far
     # brighter outside than in. By day only - at night that is not true.
-    if ctx.is_cold and "grey" in holds and not ctx.evening:
-        pool += _localized(content.GREY_LIGHT, ctx.lang)
-    return picker.pick(pool, f"nature.{ctx.region}.{ctx.today.month}")
+    if ctx.is_cold and "grey" in weather and not ctx.evening:
+        fitting += _localized(content.GREY_LIGHT, ctx.lang)
+    if fitting and picker.every(WEATHER_LINE_EVERY_DAYS, "weather line"):
+        return picker.pick(fitting, f"{name}.weather", every=WEATHER_LINE_EVERY_DAYS)
+    return picker.pick(lines({"any", "early" if ctx.today.day <= 15 else "late"}), name)
 
 
 def _also(ctx, lead_key, picker):
     """
     In the returning light, one more sign of it beside the lead - drawn from
-    the strongest few, so the same one does not come along every day.
+    the strongest few, so the same one does not come along every day, and
+    never about what the lead already tells of.
     """
     if ctx.phase != "returning_light":
         return None
     found = [(s, _backed(_localized(content.ALSO.get(s.key, {}), ctx.lang), s.data))
-             for s in _signals(ctx) if s.key != lead_key]
+             for s in _signals(ctx)
+             if SAME_TOPIC.get(s.key, s.key) != SAME_TOPIC.get(lead_key, lead_key)]
     found = [(s, templates) for s, templates in found if templates][:TOP_N]
     if not found:
         return None
@@ -952,8 +1003,7 @@ def _also(ctx, lead_key, picker):
 def _compose(ctx, picker):
     """
     The lead and its companion line, kept apart so the page can set them
-    apart - and whether the lead already tells of the sun, so the line under
-    the message does not say it a second time.
+    apart - and the signals the lead tells of.
     """
     lead = _select(ctx, picker)
     text = _lead(ctx, lead, picker)
@@ -963,7 +1013,7 @@ def _compose(ctx, picker):
     if also:
         told.append(also[0])
         text = f"{text} {also[1]}"
-    return text, _companion(ctx, lead, picker), any("sun_hours" in s.data for s in told)
+    return text, _companion(ctx, lead, picker), told
 
 
 def current_phase():
@@ -1025,8 +1075,11 @@ def _curve(lat, lon, ctx):
     return {**curve, "gained": _span_text(gained, ctx.lang) if after and gained >= 1 else None}
 
 
-def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=None):
-    """Today's message and figures for one place; `forecast` and `pollen` as the browser got them."""
+def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=None, seen=()):
+    """
+    Today's message and figures for one place; `forecast` and `pollen` as the
+    browser got them, `seen` the topics of the message it showed last.
+    """
     if lang not in ("en", "de"):
         lang = "en"
 
@@ -1043,14 +1096,15 @@ def generate_uplift_data(lat, lon, lang="en", variant=0, forecast=None, pollen=N
         pollen_counts = fetch_pollen(lat, lon, sent=pollen)
 
     ctx = _build_context(solar, weather, today, lang, customs=_in_customs_area(lat, lon),
-                         pollen=pollen_counts, evening=evening)
-    lead, companion, sun_told = _compose(ctx, picker)
+                         pollen=pollen_counts, evening=evening, hour=now.hour, seen=seen)
+    lead, companion, told = _compose(ctx, picker)
     facts = {**_format_facts(ctx), "curve": _curve(lat, lon, ctx)}
-    if sun_told:
-        facts["sun"] = None
+    if any("sun_hours" in s.data for s in told):
+        facts["sun"] = None     # the message says it already
     return {
         "text": f"{lead} {companion}",
         "lead": lead,
         "companion": companion,
         "facts": facts,
+        "topics": [s.key for s in told],
     }

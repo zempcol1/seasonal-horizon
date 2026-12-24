@@ -53,6 +53,12 @@ def index():
     )
 
 
+@app.route('/sw.js')
+def service_worker():
+    # Not under /static/: a service worker only reaches pages below its own address.
+    return app.send_static_file('sw.js')
+
+
 @app.route('/api/search')
 @rate_limit(config.RATE_LIMIT_SEARCH)
 def search_city():
@@ -78,9 +84,13 @@ def api_uplift():
         lang = _lang()
         # 0 is today's message; the "another" button counts up from there.
         variant = max(0, min(999, request.args.get('v', 0, type=int)))
+        # What the browser's last message was about, so this one can differ.
+        seen = sent.get('seen')
+        seen = [topic for topic in seen if isinstance(topic, str)] if isinstance(seen, list) else []
 
         data = generate_uplift_data(lat, lon, lang=lang, variant=variant,
-                                    forecast=sent.get('forecast'), pollen=sent.get('pollen'))
+                                    forecast=sent.get('forecast'), pollen=sent.get('pollen'),
+                                    seen=seen)
         # A page left open compares these with its own and reloads when they moved on.
         return jsonify({"success": True, "phase": current_phase(), "version": config.VERSION, **data})
     except Exception as e:

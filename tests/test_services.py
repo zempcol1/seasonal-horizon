@@ -31,10 +31,17 @@ class TestSolarService:
         october = get_daylight_delta(47.37, 8.54, date(2026, 10, 5))
         assert january["sunset_milestone"] == {"time": "17:00", "days": 4}
         assert january["sunrise_milestone"] is None     # 08:00 is over a fortnight off
-        later = get_daylight_delta(47.37, 8.54, date(2026, 1, 13))
-        assert later["sunrise_milestone"] == {"time": "08:00", "days": 13}
+        later = get_daylight_delta(47.37, 8.54, date(2026, 1, 22))
+        assert later["sunrise_milestone"] == {"time": "08:00", "days": 4}
         for key in ("sunset_milestone", "sunrise_milestone", "hour_mark", "autumn_twin"):
             assert october[key] is None, key
+
+    def test_summer_time_is_not_more_light(self):
+        """On 28 March 2027 the sunset jumps from 18:47 to 19:49, by the clock alone."""
+        from services.solar_service import get_daylight_delta
+
+        for day in range(22, 28):
+            assert get_daylight_delta(47.37, 8.54, date(2027, 3, day))["sunset_milestone"] is None
 
     def test_evenings_turn_before_the_solstice_and_mornings_after(self):
         from services.solar_service import get_daylight_delta
@@ -200,6 +207,22 @@ class TestWeatherService:
         assert _low_cloud_lid(overcast, "2026-01-20") is False
         assert _low_cloud_lid({}, "2026-01-20") is False
 
+    def test_the_hours_that_hold_the_sun(self):
+        from services.weather_service import _sun_window
+
+        def window(sun, hours=24):
+            """`sun` in minutes by the hour it shines in; Open-Meteo stamps it an hour later."""
+            return _sun_window({"time": [f"2026-01-20T{h:02d}:00" for h in range(hours)],
+                                "sunshine_duration": [sun.get(h - 1, 0) * 60 for h in range(hours)]},
+                               "2026-01-20")
+
+        assert window({12: 40, 13: 50}) == (12, 14)
+        assert window({10: 5, 12: 40, 13: 50}) == (12, 14)
+        assert window({10: 30, 12: 40, 13: 50}) is None     # spread over the day
+        assert window({12: 20, 13: 20}) is None             # too little to go out for
+        assert window({12: 40, 13: 50}, hours=16) is None   # the afternoon is not known yet
+        assert _sun_window({}, "2026-01-20") is None
+
     @pytest.mark.parametrize('temps,expected', [
         ([10, 11, 12, 15, 16, 17, 18], ("warming", "warming_strong")),
         ([18, 17, 16, 12, 11, 10, 9], ("stable",)),     # cooling is not a signal
@@ -238,8 +261,7 @@ class TestApiClient:
 
         with patch.dict(api_client._down_until, clear=True), \
              patch.object(api_client.time, 'sleep'), \
-             patch.object(api_client.requests, 'get',
-                          side_effect=requests.exceptions.Timeout) as mock_get:
+             patch('requests.get', side_effect=requests.exceptions.Timeout) as mock_get:
             assert api_client.request_json("https://down.example", {}) is None
             assert api_client.request_json("https://down.example", {}) is None
             assert mock_get.call_count == api_client.config.API_MAX_RETRIES
@@ -253,7 +275,7 @@ class TestApiClient:
 
         with patch.object(api_client, 'UPSTREAM_DAILY_LIMIT', 2), \
              patch.dict(api_client._budget, {"day": None, "used": 0}), \
-             patch.object(api_client.requests, 'get') as mock_get:
+             patch('requests.get') as mock_get:
             mock_get.return_value.json.return_value = {"ok": True}
             results = [api_client.request_json("https://example.org", {}) for _ in range(3)]
 
@@ -287,10 +309,10 @@ SOLAR = {
 
 
 def _ctx(day=JANUARY, solar=SOLAR, today=None, analysis=None, elevation=None,
-         lang="en", customs=False, pollen=None):
+         lang="en", **more):
     from services.uplift_engine import _build_context
     weather = {"today": today or {}, "analysis": analysis or {}, "elevation": elevation}
-    return _build_context(solar, weather, day, lang, customs=customs, pollen=pollen)
+    return _build_context(solar, weather, day, lang, **more)
 
 
 # One context per signal, built to satisfy exactly its own condition.
@@ -303,6 +325,7 @@ PROBES = {
     "_evenings_turned": lambda: _ctx(date(2025, 12, 14), {**SOLAR, "sunset_shift_sec": 9}),
     "_sun_ahead": lambda: _ctx(analysis={"next_sunny_in_days": 2, "next_sunny_weekday": 3,
                                          "next_sunny_hours": 5.6}),
+    "_sun_window": lambda: _ctx(today={"sun_window": (12, 14), "sun_hours": 1.6}),
     "_solstice_countdown": lambda: _ctx(date(2025, 12, 10)),
     "_mornings_turned": lambda: _ctx(),
     "_hour_mark": lambda: _ctx(solar={**SOLAR, "hour_mark": {"hours": 9, "days": 3}}),
@@ -487,6 +510,67 @@ class TestUpliftEngine:
         days = [Picker("47.37:8.54", JANUARY + timedelta(days=d)).pick(pool, "x") for d in range(5)]
         assert sorted(days) == pool
 
+    def test_nature_lines_do_not_come_back_within_a_week(self):
+        """Changing weather must not shuffle the lines that hold all month."""
+        from services import uplift_content as content
+        from services.uplift_engine import Picker, _companion, _season
+
+        weathers = [{}, {"temp_min": -3, "temp_max": 2, "sun_hours": 0}, {"precip": 6, "sun_hours": 0.5}]
+        lines = []
+        for d in range(28):
+            ctx = _ctx(date(2027, 2, 1) + timedelta(days=d), today=weathers[d * d % 3])
+            lines.append(_companion(ctx, _season(ctx), Picker("x", ctx.today)))
+        month = content.NATURE["lowland"][2]
+        steady = set(month["any"]["en"])
+        for i, line in enumerate(lines):
+            assert line not in steady or line not in lines[i + 1:i + 7], line
+
+    def test_the_last_topics_step_back(self):
+        """What the last message told of gives way, but never an event."""
+        from services.uplift_engine import _signals
+
+        before = _signals(_ctx())
+        after = _signals(_ctx(seen=[before[0].key]))
+        assert before[0].key not in [s.key for s in after[:3]]
+        assert {s.key for s in before} == {s.key for s in after}
+        assert _signals(_ctx(date(2025, 12, 21), seen=["turning_day"]))[0].key == "turning_day"
+
+    def test_one_message_gives_one_figure_per_topic(self):
+        from services.solar_service import get_daylight_delta
+        from services.uplift_engine import SAME_TOPIC, Picker, _compose
+
+        for d in range(88):
+            day = date(2026, 12, 21) + timedelta(days=d)
+            ctx = _ctx(day, get_daylight_delta(47.37, 8.54, day))
+            topics = [SAME_TOPIC.get(s.key, s.key) for s in _compose(ctx, Picker("x", day))[2]]
+            assert len(topics) == len(set(topics)), (day, topics)
+
+    def test_tomorrow_is_not_called_by_its_weekday(self):
+        from services.uplift_engine import Picker, _lead, _sun_ahead
+
+        for d in range(10):
+            ctx = _ctx(analysis={"next_sunny_in_days": 1, "next_sunny_weekday": 2, "next_sunny_hours": 5})
+            text = _lead(ctx, _sun_ahead(ctx), Picker("x", JANUARY + timedelta(days=d)))
+            assert "Wednesday" not in text, text
+
+    def test_nothing_is_one_day_away(self):
+        """Countdowns say "tomorrow" instead."""
+        from services.uplift_engine import Picker, _equinox_countdown, _lead, _solstice_countdown
+
+        for day, signal in ((date(2026, 12, 20), _solstice_countdown), (date(2026, 3, 19), _equinox_countdown)):
+            for v in range(8):
+                ctx = _ctx(day)
+                assert "tomorrow" in _lead(ctx, signal(ctx), Picker("x", day, v))
+
+    def test_the_hours_of_sun_are_named_only_while_ahead_and_only_on_dull_days(self):
+        from services.uplift_engine import _sun_window
+
+        dull = {"sun_window": (12, 14), "sun_hours": 1.6}
+        assert _sun_window(_ctx(today=dull, hour=13)).data["sun_from"] == 12
+        assert _sun_window(_ctx(today=dull, hour=14)) is None
+        assert _sun_window(_ctx(today={**dull, "is_sunny": True})) is None
+        assert _sun_window(_ctx(date(2026, 5, 1), today=dull)) is None
+
     def test_after_dusk_the_day_is_over(self):
         """Tonight the message drops today's sun and frost, and looks to tomorrow."""
         from services.uplift_engine import _format_facts, _signals
@@ -540,6 +624,17 @@ class TestUpliftEngine:
         alpine = _ctx(date(2026, 2, 10), elevation=1500)
         line = _companion(alpine, _season(alpine), Picker("x", alpine.today))
         assert line in content.NATURE["alpine"][2]["any"]["en"]
+
+        # What belongs to one half of the month stays there.
+        half = {name: set(content.NATURE["lowland"][3][name]["en"]) for name in ("early", "late")}
+        shown = {"early": set(), "late": set()}
+        for d in range(31):
+            day = date(2026, 3, 1) + timedelta(days=d)
+            for v in range(30):
+                ctx = _ctx(day)
+                shown["early" if day.day <= 15 else "late"].add(_companion(ctx, _season(ctx), Picker("x", day, v)))
+        assert half["early"] <= shown["early"] and not half["early"] & shown["late"]
+        assert half["late"] <= shown["late"] and not half["late"] & shown["early"]
 
         # A frost line only on a frosty day.
         frost = content.NATURE["lowland"][10]["frost"]["en"]
@@ -600,7 +695,7 @@ class TestUpliftEngine:
 
         result = generate_uplift_data(47.37, 8.54, lang=lang)
         assert result["text"]
-        assert set(result) == {"text", "lead", "companion", "facts"}
+        assert set(result) == {"text", "lead", "companion", "facts", "topics"}
         assert result["text"] == f"{result['lead']} {result['companion']}"
 
     def test_polar_night_still_gets_a_message(self):
@@ -653,7 +748,7 @@ class TestNeverClaimsUnbackedFacts:
 
         pools = list(content.SIGNALS.values()) + list(content.PHASES.values()) + \
             list(content.EVENINGS.values()) + \
-            [content.SUN_ENJOYMENT] + \
+            list(content.ALSO.values()) + [content.SUN_ENJOYMENT, content.GREY_LIGHT] + \
             [tag for region in content.NATURE.values() for month in region.values()
              for tag in month.values()]
         for pool in pools:
@@ -682,18 +777,20 @@ class TestNeverClaimsUnbackedFacts:
 
     def test_sun_in_the_message_is_not_repeated_under_it(self):
         """A lead that gives the sun hours makes the sun line a repeat."""
-        from services.uplift_engine import Picker, _compose, generate_uplift_data
+        from services.uplift_engine import Picker, _compose, _sunny_today, generate_uplift_data
 
         sunny = {"is_sunny": True, "sun_hours": 6, "temp_max": 4}
         ctx = _ctx(today=sunny)
-        assert {_compose(ctx, Picker("x", JANUARY, v))[2] for v in range(12)} == {True, False}
+        told_of = [{s.key for s in _compose(ctx, Picker("x", JANUARY, v))[2]} for v in range(12)]
+        assert any("sunny_today" in keys for keys in told_of)
+        assert any("sunny_today" not in keys for keys in told_of)
 
-        for told in (True, False):
+        for told in ([_sunny_today(ctx)], []):
             with patch('services.uplift_engine.fetch_daily_weather',
                        return_value={"today": sunny, "forecast": [], "analysis": {}}), \
                  patch('services.uplift_engine._compose', return_value=("Lead.", "Companion.", told)):
                 facts = generate_uplift_data(47.37, 8.54)["facts"]
-            assert (facts["sun"] is None) is told
+            assert (facts["sun"] is None) is bool(told)
 
     def test_grey_winter_days_can_bring_the_light_outside(self):
         """By day only, and only in the cold months."""
@@ -704,7 +801,7 @@ class TestNeverClaimsUnbackedFacts:
 
         def lines(day, evening=False, weather=grey):
             ctx = _build_context(SOLAR, weather, day, "en", evening=evening)
-            return {_companion(ctx, _season(ctx), Picker("x", day + timedelta(days=d))) for d in range(40)}
+            return {_companion(ctx, _season(ctx), Picker("x", day + timedelta(days=d))) for d in range(60)}
 
         light = set(content.GREY_LIGHT["en"])
         assert light <= lines(JANUARY)
@@ -790,10 +887,11 @@ class TestNeverClaimsUnbackedFacts:
         assert not re.search(r'\{\w+\}', result["text"]), "raw placeholder leaked"
 
     def test_durations_read_as_hours_and_minutes(self):
-        from services.uplift_engine import format_duration
+        from services.uplift_engine import _span_text
 
-        assert format_duration(50580) == "14h 3m"
-        assert format_duration(0) == "0h 0m"
+        assert _span_text(843, "en") == "14 h 3 min"
+        assert _span_text(843, "de") == "14 Std. 3 Min."
+        assert _span_text(1, "de") == "1 Minute"
 
 
 class TestGeocoding:

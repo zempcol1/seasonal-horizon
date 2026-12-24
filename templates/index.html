@@ -132,5 +132,9 @@
     </div>
 
     <script src="{{ url_for('static', filename='app.js', v=version) }}"></script>
+    {# Not while developing, where a saved page would hide every change once. #}
+    {% if not config.DEBUG %}
+    <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');</script>
+    {% endif %}
 </body>
 </html>

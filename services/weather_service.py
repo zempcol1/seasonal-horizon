@@ -32,6 +32,11 @@ LID_HOURS = range(9, 16)
 LID_LOW_MIN = 70        # % low cloud
 LID_ABOVE_MAX = 30      # % mid and high cloud
 
+# The two hours that hold nearly all of a dull day's sun. Strict on purpose:
+# it is worth saying on a handful of days a winter, not as a daily service.
+SUN_WINDOW_SHARE = 0.9
+SUN_WINDOW_MIN_HOURS = 1
+
 
 def _sun(sunshine_sec, daylight_sec):
     """Hours of sun and whether that makes the day a sunny one."""
@@ -47,11 +52,11 @@ FORECAST_DAYS = 7
 FORECAST_QUERY = {
     "daily": "weathercode,temperature_2m_max,temperature_2m_min,sunshine_duration,"
              "daylight_duration,precipitation_sum,snowfall_sum,uv_index_max",
-    "hourly": "cloud_cover_low,cloud_cover_mid,cloud_cover_high",
+    "hourly": "cloud_cover_low,cloud_cover_mid,cloud_cover_high,sunshine_duration",
     "timezone": TIMEZONE,
     "past_days": PAST_DAYS,
     "forecast_days": FORECAST_DAYS,
-    # The clouds only matter over today's LID_HOURS. 16 hours either way hold
+    # The hours only matter for today's daytime. 16 hours either way hold
     # them at any time of day; all 37 days would be seven times the size.
     "past_hours": 16,
     "forecast_hours": 16,
@@ -95,7 +100,9 @@ def _read(data):
             return {}
 
         forecast, history = rows[idx:idx + FORECAST_DAYS], rows[:idx]
-        forecast[0]["low_cloud_lid"] = _low_cloud_lid(data.get("hourly") or {}, stamp)
+        hourly = data.get("hourly") or {}
+        forecast[0]["low_cloud_lid"] = _low_cloud_lid(hourly, stamp)
+        forecast[0]["sun_window"] = _sun_window(hourly, stamp)
         return {
             "forecast": forecast,
             "today": forecast[0],
@@ -156,6 +163,22 @@ def _low_cloud_lid(hourly, stamp):
     if low is None or not above:
         return False
     return low >= LID_LOW_MIN and max(above) <= LID_ABOVE_MAX
+
+
+def _sun_window(hourly, stamp):
+    """(12, 14) when nearly all of today's sun falls between 12 and 14 o'clock, else None."""
+    # Each value is the sun of the hour before its time.
+    sun = {int(t[11:13]) - 1: _number(v) or 0
+           for t, v in zip(hourly.get("time") or [], hourly.get("sunshine_duration") or [])
+           if t.startswith(stamp)}
+    if 16 not in sun:       # asked just after midnight, the afternoon is still missing
+        return None
+    total = sum(sun.values())
+    start = max(sun, key=lambda hour: sun[hour] + sun.get(hour + 1, 0))
+    if total < SUN_WINDOW_MIN_HOURS * 3600 \
+            or sun[start] + sun.get(start + 1, 0) < SUN_WINDOW_SHARE * total:
+        return None
+    return start, start + 2
 
 
 def _temp_trend(temps):

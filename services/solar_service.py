@@ -16,7 +16,7 @@ from config import TIMEZONE
 
 _TZ = ZoneInfo(TIMEZONE)
 
-MILESTONE_HORIZON_DAYS = 14  # further off it is too far away to look forward to
+MILESTONE_HORIZON_DAYS = 5   # further off it would count down for weeks
 HOUR_MARK_HORIZON_DAYS = 7
 MIRROR_SEARCH_DAYS = 120     # how far back into autumn to look for a twin day
 CURVE_LEAD_DAYS = 14         # the curve appears a fortnight before the solstice
@@ -67,6 +67,8 @@ def _next_sunrise_milestone(observer, today, today_sunrise):
 
     for offset in range(1, MILESTONE_HORIZON_DAYS + 1):
         sunrise, _ = _sun(observer, today + timedelta(days=offset))
+        if sunrise.utcoffset() != today_sunrise.utcoffset():
+            return None                     # summer time moves the clock, not the light
         if sunrise.hour * 60 + sunrise.minute < target:
             return {"time": f"{target // 60:02d}:{target % 60:02d}", "days": offset}
         if sunrise.hour * 60 + sunrise.minute > minutes:
@@ -121,6 +123,8 @@ def _next_sunset_milestone(observer, today, today_sunset):
 
     for offset in range(1, MILESTONE_HORIZON_DAYS + 1):
         _, sunset = _sun(observer, today + timedelta(days=offset))
+        if sunset.utcoffset() != today_sunset.utcoffset():
+            return None                     # summer time moves the clock, not the light
         if sunset.hour * 60 + sunset.minute >= target:
             return {"time": f"{target // 60:02d}:{target % 60:02d}", "days": offset}
         if sunset.hour * 60 + sunset.minute < minutes:
