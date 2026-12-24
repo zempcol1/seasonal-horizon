@@ -14,7 +14,7 @@ Tuned for Central and Western Europe (Switzerland, Germany, Austria, the Benelux
 - The year has five phases, each with its own tone and look: the darkening (November to the solstice), the returning light (solstice to the March equinox, the fullest one), spring, summer and autumn.
 - Nothing is stated that was not measured, and shrinking days are never the topic.
 - English and German (Swiss spelling). Any city on Central European Time can be picked.
-- No accounts; place and language are saved in the browser, not on the server.
+- No accounts; place, language and the last message are saved in the browser, not on the server.
 
 ## Run locally
 

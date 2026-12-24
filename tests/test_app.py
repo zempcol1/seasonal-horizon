@@ -29,6 +29,13 @@ def test_every_phase_has_an_icon(client, phase):
     assert page.status_code == 200 and f'data-phase="{phase}"'.encode() in page.data
 
 
+def test_the_service_worker_reaches_the_page(client):
+    """Served from the root, or it could not open the page from its copy."""
+    response = client.get('/sw.js')
+    assert response.status_code == 200 and 'javascript' in response.content_type
+    assert "register('/sw.js')" in client.get('/').get_data(as_text=True)
+
+
 def test_health(client):
     assert client.get('/health').get_json() == {"status": "ok"}
 
@@ -72,7 +79,7 @@ def test_uplift_returns_text_and_well_formed_facts(client):
     assert not re.search(r'\{\w+\}', data['text']), "raw placeholder leaked"
 
     facts = data['facts']
-    assert re.fullmatch(r'\d+ h \d+ min', facts['day_length'])
+    assert re.fullmatch(r'\d+ h \d+ min|\d+ hours', facts['day_length'])
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunrise'])
     assert re.fullmatch(r'\d{2}:\d{2}', facts['sunset'])
     assert facts['gain_min'] is None or facts['gain_min'] >= 1
@@ -88,11 +95,11 @@ def test_uplift_takes_the_forecast_the_browser_sends(client):
     sent['daily']['temperature_2m_max'] = [21] * 7
 
     # A message that says nothing of the sun, so the line under it always shows.
-    with patch('services.uplift_engine._compose', return_value=('Lead.', 'Companion.', False)):
+    with patch('services.uplift_engine._compose', return_value=('Lead.', 'Companion.', [])):
         data = client.post('/api/uplift', json={'forecast': sent, 'pollen': None}).get_json()
     assert data['success']
     assert data['facts']['sun']['temp_max'] == '21°C'
-    for body in (None, {'forecast': None, 'pollen': None}, [1], 'x'):      # browser fetch failed, or junk
+    for body in (None, {'forecast': None, 'pollen': None}, {'seen': 'x'}, {'seen': [[1], None]}, [1], 'x'):      # browser fetch failed, or junk
         assert client.post('/api/uplift', json=body).get_json()['success']
 
 

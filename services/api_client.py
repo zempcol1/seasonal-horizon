@@ -3,8 +3,6 @@
 import time
 from urllib.parse import urlsplit
 
-import requests
-
 from config import config, today
 from services.logging_service import log_event
 
@@ -84,6 +82,10 @@ def request_json(url, params, retries=None, timeout=None):
     host = urlsplit(url).netloc
     if time.time() < _down_until.get(host, 0) or not _spend_budget():
         return None
+
+    # Loaded on the first call: it is a fifth of the files the app reads to
+    # start, on a slow disk, and most visits never need it.
+    import requests
 
     retries = retries or config.API_MAX_RETRIES
     timeout = timeout or config.API_TIMEOUT

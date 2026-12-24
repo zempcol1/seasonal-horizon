@@ -41,7 +41,7 @@ class Config:
     LOG_LEVEL: str = os.environ.get('LOG_LEVEL', 'INFO')
     
     # Shown in the settings; the changelog is in CHANGELOG.md
-    VERSION: str = 'v0.7.3'
+    VERSION: str = 'v0.8'
 
     # Default location (Zurich)
     DEFAULT_LAT: float = 47.37

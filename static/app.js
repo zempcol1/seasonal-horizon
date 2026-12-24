@@ -90,7 +90,6 @@ const state = {
 let dataController = null;
 let fetchedAt = 0;
 let shownKey = null;     // whose message is on the card, see messageKey
-const openedAt = Date.now();
 let upstream = null;     // forecast and pollen as Open-Meteo gave them
 let searchController = null;
 let searchTimer = null;
@@ -147,9 +146,11 @@ function changeLanguage(lang) {
 }
 
 // ===== DATA FETCHING =====
+const today = () => new Date().toDateString();
+
 // What a message belongs to: a place, a language and a day.
 const messageKey = () =>
-    [defaults.version, state.lat, state.lon, state.lang, new Date().toDateString()].join('|');
+    [defaults.version, state.lat, state.lon, state.lang, today()].join('|');
 
 // The message holds all day, so one already seen today is there at once;
 // fetchData then looks whether anything changed.
@@ -159,6 +160,17 @@ function restoreMessage() {
         if (saved && saved.key === messageKey()) showData(saved.data);
     } catch (e) {
         console.error('Saved message unreadable:', e);
+    }
+}
+
+// What the last message was about, so the next day's can be about something
+// else. Within a day it stays the same, or asking again would change the message.
+function lastTopics() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('sh_topics')) || {};
+        return (saved.day === today() ? saved.before : saved.topics) || [];
+    } catch (e) {
+        return [];
     }
 }
 
@@ -183,10 +195,11 @@ async function fetchData({ another = false } = {}) {
 
     try {
         if (!another || !upstream) upstream = await fetchUpstream(signal);
+        const seen = lastTopics();
         const res = await fetch(`/api/uplift?lang=${state.lang}&v=${state.variant}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ lat: state.lat, lon: state.lon, ...upstream }),
+            body: JSON.stringify({ lat: state.lat, lon: state.lon, seen, ...upstream }),
             signal
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -195,11 +208,15 @@ async function fetchData({ another = false } = {}) {
         fetchedAt = Date.now();
         if (!state.variant) {
             localStorage.setItem('sh_today', JSON.stringify({ key: messageKey(), data }));
+            localStorage.setItem('sh_topics', JSON.stringify({ day: today(), before: seen, topics: data.topics }));
         }
-        // On the home screen a page stays open for days. Its colours, icon and
-        // code are from when it was opened, so it starts over when those moved
-        // on - but never just after opening, which could go round in circles.
-        if ((data.phase !== phase || data.version !== defaults.version) && Date.now() - openedAt > 60000) {
+        // On the home screen a page stays open for days, and sw.js opens it from
+        // a saved copy. When its colours, icon and code have moved on it starts
+        // over - once for each change, so it cannot go round in circles.
+        const current = `${data.phase} ${data.version}`;
+        if (current !== `${phase} ${defaults.version}` && sessionStorage.getItem('sh_reloaded') !== current) {
+            sessionStorage.setItem('sh_reloaded', current);
+            if (window.caches) await caches.delete('seasonal-horizon');     // the copy in sw.js
             location.reload();
             return;
         }

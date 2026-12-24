@@ -1,5 +1,6 @@
 # Changelog
 
+- **v0.8** - All texts read again: about 330 lines clearer or corrected, about 100 new. Yesterday's topic steps back today, one figure per sunset, milestones only from five days ahead; nature lines for the first or second half of a month; on the few dull days whose sun comes within two hours, the message says when. The page opens at once from the second visit, while the server is still starting
 - **v0.7.3** - After the solstice the app counts the darkest days already behind you: three on 23 December, a week by Christmas, a month in early January. Today's message is there at once when the app is opened again, and stays when the connection fails; a much smaller forecast; an open page follows the change of season; the returning light in snow, blue and gold
 - **v0.7.1** - On grey winter days a line now and then on how much brighter it is outside than in; the sun line stays away when the message already tells of the sun; a line icon beside the title for each phase of the year
 - **v0.7** - A calmer card: the message leads, and under it at most one picture of the day - in winter a curve of the day length from December to the spring equinox with today on it. Sunrise, sunset and the sun to look forward to take one quiet line each; warm paper, line icons
